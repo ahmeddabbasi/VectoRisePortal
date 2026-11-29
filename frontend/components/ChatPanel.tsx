@@ -1,6 +1,7 @@
 "use client";
 
 import { ArrowLeft, Megaphone } from "lucide-react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { usePortalStatus } from "@/contexts/PortalStatusContext";
@@ -20,6 +21,7 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const searchParams = useSearchParams();
   const { setChatUnread, refresh } = usePortalStatus();
   const hasUnread = conversations.some((conversation) => conversation.unread_count > 0);
 
@@ -50,6 +52,15 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
       setAnnouncements(anns);
     });
   }, []);
+
+  useEffect(() => {
+    const requested = Number(searchParams.get("conversation"));
+    if (!Number.isInteger(requested) || requested <= 0) return;
+    if (!conversations.some((conversation) => conversation.id === requested)) return;
+    setView("chat");
+    setActiveId(requested);
+    setMobileContent(true);
+  }, [conversations, searchParams]);
 
   useEffect(() => {
     if (view !== "chat" || !activeId) return;

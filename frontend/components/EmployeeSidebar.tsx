@@ -50,8 +50,8 @@ const links = [
 
 ];
 
-function navLinks(user: { sales_access?: boolean; can_review_tasks?: boolean } | null) {
-  const items = [...links];
+function navLinks(user: { sales_access?: boolean; can_review_tasks?: boolean; leads_team?: boolean } | null) {
+  const items = links.filter((link) => link.href !== "/employee/oversight" || user?.leads_team);
   if (user?.can_review_tasks) items.push({ href: "/employee/reviews", label: "Reviews", index: "08" });
   if (user?.sales_access) {
     items.push(

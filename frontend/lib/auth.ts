@@ -6,6 +6,7 @@ export type AuthUser = {
   token: string;
   sales_access: boolean;
   can_review_tasks: boolean;
+  leads_team: boolean;
 };
 
 const STORAGE_KEY = "vectorise_auth";

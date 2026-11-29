@@ -40,6 +40,11 @@ export function NotificationsList({ items, onMarkRead }: Props) {
                   Exception
                 </span>
               ) : null}
+              {n.notification_type === "message" ? (
+                <span className="mb-1 inline-block rounded-full bg-[#e7f2fc] px-2 py-0.5 text-[10px] font-semibold uppercase text-[#0f1c2e]">
+                  Message
+                </span>
+              ) : null}
               <p className="font-medium">{n.title}</p>
               <p className="text-sm text-muted-foreground">{n.message}</p>
               <p className="mt-1 font-mono-custom text-[10px] text-muted-foreground">

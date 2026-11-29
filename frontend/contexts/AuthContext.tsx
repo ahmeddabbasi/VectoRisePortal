@@ -57,6 +57,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           token: stored.token,
           sales_access: Boolean(me.sales_access),
           can_review_tasks: Boolean(me.can_review_tasks),
+          leads_team: Boolean(me.leads_team),
         };
         storeAuth(authUser);
         setUser(authUser);
@@ -80,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       token: result.access_token,
       sales_access: Boolean(result.sales_access),
       can_review_tasks: Boolean(result.can_review_tasks),
+      leads_team: Boolean(result.leads_team),
     };
     storeAuth(authUser);
     setUser(authUser);

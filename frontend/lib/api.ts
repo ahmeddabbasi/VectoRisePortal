@@ -328,6 +328,7 @@ export const api = {
       email: string;
       sales_access?: boolean;
       can_review_tasks?: boolean;
+      leads_team?: boolean;
     }>(
       "/api/auth/login",
       { method: "POST", body: JSON.stringify({ email, password }) },
@@ -353,6 +354,7 @@ export const api = {
       is_active: boolean;
       sales_access?: boolean;
       can_review_tasks?: boolean;
+      leads_team?: boolean;
     }>("/api/auth/me"),
 
   adminDashboard: () => fetchJson<any>("/api/admin/dashboard"),

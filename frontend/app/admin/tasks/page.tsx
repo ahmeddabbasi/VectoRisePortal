@@ -7,6 +7,7 @@ import { TableSkeleton } from "@/components/InlineSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DocumentList } from "@/components/TaskDocuments";
 import { api } from "@/lib/api";
+import { getApiError } from "@/lib/violations";
 import { useApiQuery } from "@/lib/useApiQuery";
 
 export default function AdminTasksPage() {
@@ -21,6 +22,8 @@ export default function AdminTasksPage() {
   const tasks = data?.tasks ?? [];
   const employees = data?.employees ?? [];
   const [documents, setDocuments] = useState<any[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -32,9 +35,13 @@ export default function AdminTasksPage() {
   });
 
   async function load() {
-    const [taskRows, emps, docs] = await Promise.all([api.hrmTasks(), api.adminEmployees(), api.adminTaskDocuments()]);
+    const [taskRows, emps] = await Promise.all([api.hrmTasks(), api.adminEmployees()]);
     setData({ tasks: taskRows, employees: emps });
-    setDocuments(docs);
+    try {
+      setDocuments(await api.adminTaskDocuments());
+    } catch {
+      setDocuments([]);
+    }
     if (emps[0] && !form.assigned_employee_id) setForm((f) => ({ ...f, assigned_employee_id: emps[0].id }));
   }
 
@@ -42,10 +49,30 @@ export default function AdminTasksPage() {
     api.adminTaskDocuments().then(setDocuments).catch(() => setDocuments([]));
   }, []);
 
+  useEffect(() => {
+    if (!employees.length) return;
+    setForm((current) => (
+      employees.some((employee) => employee.id === current.assigned_employee_id)
+        ? current
+        : { ...current, assigned_employee_id: employees[0].id }
+    ));
+  }, [employees]);
+
   async function assignTask(e: React.FormEvent) {
     e.preventDefault();
-    await api.createTask({ ...form, due_date: form.due_date || null, auto_checklist: true });
-    await load();
+    if (!form.assigned_employee_id || busy) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api.createTask({ ...form, due_date: form.due_date || null, auto_checklist: true });
+      setForm((current) => ({ ...current, title: "", description: "" }));
+      setNotice("Task assigned.");
+      await load();
+    } catch (err) {
+      setNotice(getApiError(err).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function approveTask(id: number) {
@@ -106,7 +133,8 @@ export default function AdminTasksPage() {
         <h2 className="font-display text-lg md:col-span-2">Assign task to employee</h2>
         <input className="input md:col-span-2" placeholder="Task title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
         <textarea className="input md:col-span-2 min-h-20" placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <select className="input" value={form.assigned_employee_id} onChange={(e) => setForm({ ...form, assigned_employee_id: Number(e.target.value) })}>
+        <select className="input" value={form.assigned_employee_id || ""} onChange={(e) => setForm({ ...form, assigned_employee_id: Number(e.target.value) })} required>
+          <option value="" disabled>Choose an employee</option>
           {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
         <select className="input" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
@@ -119,7 +147,8 @@ export default function AdminTasksPage() {
         </select>
         <input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
         <input className="input" type="number" placeholder="Est. minutes" value={form.estimated_minutes} onChange={(e) => setForm({ ...form, estimated_minutes: Number(e.target.value) })} />
-        <button type="submit" className="btn-primary md:col-span-2">Assign Task</button>
+        {notice ? <p className={`text-sm md:col-span-2 ${notice === "Task assigned." ? "text-muted-foreground" : "text-red-600"}`}>{notice}</p> : null}
+        <button type="submit" className="btn-primary md:col-span-2" disabled={busy || !form.assigned_employee_id}>{busy ? "Assigning…" : "Assign Task"}</button>
       </form>
 
       {!data && loading ? <TableSkeleton rows={8} /> : null}
