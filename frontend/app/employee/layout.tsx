@@ -2,6 +2,7 @@ import { AuthGuard } from "@/components/AuthGuard";
 import { PortalHeaderActions } from "@/components/PortalHeaderActions";
 import { EMPLOYEE_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
 import { EmployeeSidebar } from "@/components/EmployeeSidebar";
+import { ProfileContactBanner } from "@/components/ProfileContactBanner";
 import { PushSurfaces } from "@/components/PushSurfaces";
 export default function EmployeeLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -13,7 +14,10 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
           <PortalHeaderActions chatHref="/employee/chat" notificationsHref="/employee/notifications" className="hidden lg:flex" />
           <PushSurfaces />
           <div className="pointer-events-none absolute inset-0 grid-lines opacity-30" />
-          <main className="safe-bottom relative flex-1 overflow-x-hidden px-4 py-6 sm:px-5 sm:py-8 md:px-10 md:py-10 lg:px-12">{children}</main>
+          <main className="safe-bottom relative flex-1 overflow-x-hidden px-4 py-6 sm:px-5 sm:py-8 md:px-10 md:py-10 lg:px-12">
+            <ProfileContactBanner />
+            {children}
+          </main>
         </div>
       </div>
     </AuthGuard>

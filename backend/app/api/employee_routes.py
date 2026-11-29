@@ -94,6 +94,7 @@ def get_profile(user: User = Depends(require_employee), db: Session = Depends(ge
         employee_code=employee.employee_code,
         name=employee.name,
         email=employee.email,
+        notification_email=employee.notification_email,
         phone=employee.phone,
         job_title=employee.job_title,
         department_id=employee.department_id,
@@ -108,7 +109,9 @@ def get_profile(user: User = Depends(require_employee), db: Session = Depends(ge
 @router.put("/profile", response_model=EmployeeOut)
 def update_profile(payload: ProfileUpdate, user: User = Depends(require_employee), db: Session = Depends(get_db)):
     employee = _require_employee_record(user, db)
-    if payload.phone is not None:
+    if "notification_email" in payload.model_fields_set:
+        employee.notification_email = payload.notification_email
+    if "phone" in payload.model_fields_set:
         employee.phone = payload.phone
     AuditService(db).log("profile_updated", user, "employee", employee.id)
     db.commit()

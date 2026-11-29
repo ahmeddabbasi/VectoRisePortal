@@ -22,6 +22,7 @@ class NotificationService:
         )
         self.db.add(note)
         self._queue_push(user_id, title, message, notification_type, link)
+        self._queue_email(user_id, title, message, link)
         return note
 
     def _queue_push(self, user_id: int, title: str, message: str, notification_type: str, link: str | None) -> None:
@@ -49,6 +50,24 @@ class NotificationService:
             session.info["push_hook"] = False
             for item in items:
                 queue_push(item)
+
+    def _queue_email(self, user_id: int, title: str, message: str, link: str | None) -> None:
+        from sqlalchemy import event
+
+        from app.services.mailer import queue_notification_email
+
+        pending = self.db.info.setdefault("email_pending", [])
+        pending.append({"user_id": user_id, "title": title, "message": message, "link": link})
+        if self.db.info.get("email_hook"):
+            return
+        self.db.info["email_hook"] = True
+
+        @event.listens_for(self.db, "after_commit", once=True)
+        def _after(session):
+            items = list(session.info.pop("email_pending", []))
+            session.info["email_hook"] = False
+            for item in items:
+                queue_notification_email(item)
 
     def list_for_user(self, user_id: int, unread_only: bool = False, limit: int = 50, days: int | None = None):
         q = self.db.query(Notification).filter(Notification.user_id == user_id)

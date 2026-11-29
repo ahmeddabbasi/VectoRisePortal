@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     vapid_public_key: str = ""
     vapid_private_key: str = ""
     vapid_subject: str = "mailto:admin@vectoriseinc.dev"
+    brevo_api_key: str = ""
+    brevo_sender_email: str = "management@vectorise.dev"
+    brevo_sender_name: str = "VectoRise"
+    portal_public_url: str = "https://portal.vectorise.dev"
     daily_jobs_hour: int = 23
     daily_jobs_minute: int = 59
 

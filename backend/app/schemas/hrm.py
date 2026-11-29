@@ -97,6 +97,7 @@ class EmployeeOut(BaseModel):
     employee_code: str | None = None
     name: str
     email: str | None = None
+    notification_email: str | None = None
     phone: str | None = None
     job_title: str | None = None
     department_id: int | None = None
@@ -202,7 +203,15 @@ class EmployeeUpdate(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    notification_email: str | None = None
     phone: str | None = None
+
+    @field_validator("notification_email")
+    @classmethod
+    def clean_notification_email(cls, value: str | None) -> str | None:
+        if value is None or not str(value).strip():
+            return None
+        return normalize_email(value)
 
     @field_validator("phone")
     @classmethod

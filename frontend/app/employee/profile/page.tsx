@@ -8,6 +8,7 @@ import { api, fetchAuthedMedia } from "@/lib/api";
 
 export default function EmployeeProfilePage() {
   const [profile, setProfile] = useState<any>(null);
+  const [notificationEmail, setNotificationEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -19,6 +20,7 @@ export default function EmployeeProfilePage() {
   useEffect(() => {
     api.employeeProfile().then((p) => {
       setProfile(p);
+      setNotificationEmail(p.notification_email || "");
       setPhone(p.phone || "");
     });
     api.teamSummary().then(setTeam).catch(() => setTeam(null));
@@ -27,9 +29,12 @@ export default function EmployeeProfilePage() {
   async function saveProfile() {
     setMessage(null);
     try {
-      const updated = await api.updateProfile({ phone });
+      const updated = await api.updateProfile({ notification_email: notificationEmail, phone });
       setProfile(updated);
-      setMessage("Profile updated.");
+      setNotificationEmail(updated.notification_email || "");
+      setPhone(updated.phone || "");
+      window.dispatchEvent(new Event("profile-contact-saved"));
+      setMessage("Profile updated. Portal notifications will be sent to this email.");
     } catch (e: any) {
       setMessage(e.message);
     }
@@ -107,14 +112,20 @@ export default function EmployeeProfilePage() {
           </div>
         </div>
         <div><p className="kpi-label">Full Name</p><p className="mt-1">{profile.name}</p></div>
-        <div><p className="kpi-label">Email</p><p className="mt-1">{profile.email}</p></div>
+        <div><p className="kpi-label">Sign-in email</p><p className="mt-1">{profile.email || "—"}</p></div>
+        <div>
+          <label className="kpi-label" htmlFor="profile-email">Email</label>
+          <input id="profile-email" className="input mt-1 w-full" type="email" autoComplete="email" maxLength={255} value={notificationEmail} onChange={(e) => setNotificationEmail(e.target.value)} placeholder="name@example.com" />
+          <p className="mt-1 text-xs text-muted-foreground">Portal notifications are sent to this address.</p>
+        </div>
         <div><p className="kpi-label">Employee ID</p><p className="mt-1">{profile.employee_code}</p></div>
         <div><p className="kpi-label">Job Title</p><p className="mt-1">{profile.job_title || "—"}</p></div>
         <div><p className="kpi-label">Department</p><p className="mt-1">{profile.department_name || "—"}</p></div>
         <div><p className="kpi-label">Joining Date</p><p className="mt-1">{profile.joining_date || "—"}</p></div>
         <div>
           <label className="kpi-label" htmlFor="profile-phone">Phone</label>
-          <input id="profile-phone" className="input mt-1 w-full" autoComplete="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <input id="profile-phone" className="input mt-1 w-full" autoComplete="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+92 300 0000000" />
+          <p className="mt-1 text-xs text-muted-foreground">Add this with your email to complete your profile.</p>
         </div>
         <button type="button" className="btn-primary md:col-span-2" onClick={saveProfile}>Save Profile</button>
       </div>
