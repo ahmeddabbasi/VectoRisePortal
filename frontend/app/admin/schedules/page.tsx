@@ -4,13 +4,27 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
+import { usePortalStatus } from "@/contexts/PortalStatusContext";
 import { api } from "@/lib/api";
+import { useQuery } from "@/lib/useQuery";
 import { getApiError } from "@/lib/violations";
 
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const FILTERS = ["all", "pending", "approved", "rejected"] as const;
+
+function listPath(status: string, search: string, week: string, page: number) {
+  const params = new URLSearchParams({ status, page: String(page), page_size: "8" });
+  if (search.trim()) params.set("search", search.trim());
+  if (week) params.set("week", week);
+  return `/api/hrm/weekly-schedules?${params.toString()}`;
+}
 
 export default function AdminSchedulesPage() {
-  const [queue, setQueue] = useState<any | null>(null);
+  const { setSchedulePending } = usePortalStatus();
+  const [status, setStatus] = useState<(typeof FILTERS)[number]>("all");
+  const [search, setSearch] = useState("");
+  const [week, setWeek] = useState("");
+  const [page, setPage] = useState(1);
   const [missing, setMissing] = useState<any | null>(null);
   const [preview, setPreview] = useState<any | null>(null);
   const [holidays, setHolidays] = useState<any[]>([]);
@@ -18,53 +32,109 @@ export default function AdminSchedulesPage() {
   const [holidayName, setHolidayName] = useState("");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number[]>([]);
-
-  async function load() {
-    try {
-      const [pending, absent, holidayRows] = await Promise.all([
-        api.weeklyQueue(),
-        api.missingSchedules(),
-        api.holidays(),
-      ]);
-      setQueue(pending);
-      setMissing(absent);
-      setHolidays(holidayRows);
-      setError(null);
-    } catch (err) {
-      setError(getApiError(err).message);
-    }
-  }
+  const [busy, setBusy] = useState<number | "bulk" | null>(null);
+  const [overlay, setOverlay] = useState<any | null>(null);
+  const path = listPath(status, search, week, page);
+  const query = useQuery<any>(path, (fresh) => api.weeklyList(path, fresh));
+  const queue = overlay || query.data;
 
   useEffect(() => {
-    load();
+    setOverlay(null);
+  }, [path, query.data]);
+
+  useEffect(() => {
+    api.missingSchedules().then(setMissing).catch(() => undefined);
+    api.holidays().then(setHolidays).catch(() => undefined);
   }, []);
 
+  useEffect(() => {
+    if (typeof queue?.pending_count === "number") setSchedulePending(queue.pending_count);
+  }, [queue?.pending_count, setSchedulePending]);
+
+  function shown(nextStatus: string, id: number, reviewNote?: string) {
+    if (!queue) return;
+    setOverlay({
+      ...queue,
+      pending_count: Math.max(0, (queue.pending_count || 0) - 1),
+      items: queue.items.map((item: any) => item.schedule_id === id ? {
+        ...item,
+        status: nextStatus,
+        reviewed_by: "You",
+        reviewed_at: "Just now",
+        review_note: reviewNote || item.review_note,
+      } : item),
+    });
+  }
+
   async function approve(id: number) {
+    if (busy || !queue) return;
+    const previous = queue;
+    setBusy(id);
+    setActionError(null);
     setMessage(null);
-    await api.approveWeeklySchedule(id);
-    setMessage("Approved. It takes effect from today onward.");
-    await load();
+    shown("approved", id);
+    try {
+      await api.approveWeeklySchedule(id);
+      setMessage("Approved. It stays in the list below.");
+      setSelected((current) => current.filter((item) => item !== id));
+    } catch (err) {
+      setOverlay(previous);
+      setSchedulePending(previous.pending_count || 0);
+      setActionError(getApiError(err).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function reject(id: number) {
+    if (busy || !queue) return;
     if (!note.trim()) {
-      setMessage("A rejection reason is required.");
+      setActionError("A rejection reason is required.");
       return;
     }
-    await api.rejectWeeklySchedule(id, note.trim());
-    setNote("");
-    setMessage("Rejected. The employee can edit and resubmit.");
-    await load();
+    const previous = queue;
+    const reason = note.trim();
+    setBusy(id);
+    setActionError(null);
+    setMessage(null);
+    shown("rejected", id, reason);
+    try {
+      await api.rejectWeeklySchedule(id, reason);
+      setNote("");
+      setMessage("Rejected. The employee can edit and resubmit.");
+    } catch (err) {
+      setOverlay(previous);
+      setSchedulePending(previous.pending_count || 0);
+      setActionError(getApiError(err).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function bulk() {
+    if (busy || !selected.length || !queue) return;
     if (!window.confirm(`Approve ${selected.length} schedules?`)) return;
-    await api.bulkApproveSchedules(selected);
-    setSelected([]);
-    setMessage("Approved.");
-    await load();
+    const previous = queue;
+    setBusy("bulk");
+    setActionError(null);
+    setOverlay({
+      ...queue,
+      pending_count: Math.max(0, (queue.pending_count || 0) - selected.length),
+      items: queue.items.map((item: any) => selected.includes(item.schedule_id) ? { ...item, status: "approved", reviewed_by: "You", reviewed_at: "Just now" } : item),
+    });
+    try {
+      await api.bulkApproveSchedules(selected);
+      setSelected([]);
+      setMessage("Approved.");
+    } catch (err) {
+      setOverlay(previous);
+      setSchedulePending(previous.pending_count || 0);
+      setActionError(getApiError(err).message);
+    } finally {
+      setBusy(null);
+    }
   }
 
   async function showPreview() {
@@ -77,73 +147,97 @@ export default function AdminSchedulesPage() {
     const result = await api.createDefaultSchedules();
     setMessage(`Created ${result.created.length} schedules. Enforcement is still off.`);
     setPreview(null);
-    await load();
   }
 
-  if (!queue && !error) return <PageSkeleton />;
+  if (!queue && !query.error) return <PageSkeleton />;
+
+  const items = queue?.items || [];
+  const pending = items.filter((item: any) => item.status === "pending");
+  const reviewed = items.filter((item: any) => item.status === "approved" || item.status === "rejected");
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Admin"
         title="Schedule approvals"
-        description="Approve next week's hours. Check-in enforcement stays off until you enable it in Workforce Settings."
+        description="Approve next week's hours. Approved and rejected schedules stay on this page."
       />
-      {error ? (
+      {query.error ? (
         <div className="card space-y-3 p-6">
-          <p className="text-sm">{error}</p>
-          <button type="button" className="btn-secondary" onClick={load}>Try again</button>
+          <p className="text-sm">{query.error}</p>
         </div>
       ) : null}
+      {actionError ? <p className="text-sm text-red-700">{actionError}</p> : null}
       {message ? <p className="text-sm text-brand">{message}</p> : null}
-      {queue ? (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-lg">{queue.count} waiting</h2>
-            {selected.length ? <button type="button" className="btn-primary" onClick={bulk}>Approve selected</button> : null}
-          </div>
-          {queue.items.length === 0 ? <p className="text-sm text-muted-foreground">No schedules are waiting.</p> : null}
-          {queue.items.map((item: any) => (
-            <article key={item.schedule_id} className="card space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium">{item.employee_name}</p>
-                  <p className="text-sm text-muted-foreground">Week of {item.week_start} PKT</p>
+      <section className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {FILTERS.map((value) => (
+            <button key={value} type="button" className={status === value ? "btn-primary" : "btn-secondary"} onClick={() => { setStatus(value); setPage(1); }}>
+              {value[0].toUpperCase() + value.slice(1)}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input className="input min-w-48 flex-1" placeholder="Search employee" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          <input type="date" className="input" aria-label="Week" value={week} onChange={(event) => { setWeek(event.target.value); setPage(1); }} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-lg">{queue?.pending_count || 0} waiting</h2>
+          {selected.length ? <button type="button" className="btn-primary" onClick={bulk} disabled={busy !== null}>Approve selected</button> : null}
+        </div>
+        {pending.length === 0 ? <p className="text-sm text-muted-foreground">No schedules are waiting in this view.</p> : null}
+        {pending.map((item: any) => (
+          <article key={item.schedule_id} className="card space-y-3 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="font-medium">{item.employee_name}</p>
+                <p className="text-sm text-muted-foreground">Week of {item.week_start} PKT</p>
+              </div>
+              <input
+                type="checkbox"
+                aria-label={`Select ${item.employee_name}`}
+                checked={selected.includes(item.schedule_id)}
+                onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.schedule_id] : current.filter((id) => id !== item.schedule_id))}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+              {item.days.map((day: any) => (
+                <div key={day.work_date} className="rounded-lg border border-ink/10 p-2 text-xs">
+                  <p className="font-medium">{DAYS[day.weekday]}</p>
+                  <p>{day.is_working_day ? `${day.start_time}–${day.end_time}` : "Off"}</p>
                 </div>
-                <div className="flex items-center gap-2">
-                  {item.is_late_submission ? <StatusBadge status="late" /> : null}
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${item.employee_name}`}
-                    checked={selected.includes(item.schedule_id)}
-                    onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.schedule_id] : current.filter((id) => id !== item.schedule_id))}
-                  />
-                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className="btn-primary" disabled={busy !== null} onClick={() => approve(item.schedule_id)}>Approve</button>
+              <button type="button" className="btn-secondary" disabled={busy !== null} onClick={() => reject(item.schedule_id)}>Reject</button>
+            </div>
+          </article>
+        ))}
+        <textarea className="input min-h-20 w-full" placeholder="Reason, required when rejecting" value={note} onChange={(event) => setNote(event.target.value)} />
+      </section>
+      <section className="space-y-3">
+        <h2 className="font-display text-lg">Approved and rejected</h2>
+        {reviewed.length === 0 ? <p className="text-sm text-muted-foreground">None in this view yet.</p> : null}
+        <div className="space-y-2">
+          {reviewed.map((item: any) => (
+            <article key={item.schedule_id} className="card flex flex-wrap items-center justify-between gap-3 p-4">
+              <div>
+                <p className="font-medium">{item.employee_name}</p>
+                <p className="text-sm text-muted-foreground">Week of {item.week_start} PKT</p>
+                <p className="text-sm text-muted-foreground">{item.reviewed_by || "Reviewer"} · {item.reviewed_at || "Just now"}</p>
+                {item.review_note ? <p className="text-sm">{item.review_note}</p> : null}
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                {item.days.map((day: any) => (
-                  <div key={day.work_date} className="rounded-lg border border-ink/10 p-2 text-xs">
-                    <p className="font-medium">{DAYS[day.weekday]}</p>
-                    <p>{day.is_working_day ? `${day.start_time}–${day.end_time}` : "Off"}</p>
-                  </div>
-                ))}
-              </div>
-              {item.diff?.length ? (
-                <ul className="text-sm text-muted-foreground">
-                  {item.diff.map((change: any) => (
-                    <li key={change.work_date}>{change.work_date}: {change.before} → {change.after}</li>
-                  ))}
-                </ul>
-              ) : <p className="text-sm text-muted-foreground">Same shape as the previous approved week, or this is the first one.</p>}
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className="btn-primary" onClick={() => approve(item.schedule_id)}>Approve</button>
-                <button type="button" className="btn-secondary" onClick={() => reject(item.schedule_id)}>Reject</button>
-              </div>
+              <StatusBadge status={item.status} />
             </article>
           ))}
-          <textarea className="input min-h-20 w-full" placeholder="Reason, required when rejecting" value={note} onChange={(event) => setNote(event.target.value)} />
-        </section>
-      ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className="btn-secondary" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+          <span className="text-sm text-muted-foreground">Page {queue?.page || page} of {queue?.pages || 1}</span>
+          <button type="button" className="btn-secondary" disabled={page >= (queue?.pages || 1)} onClick={() => setPage((current) => current + 1)}>Next</button>
+        </div>
+      </section>
       {missing ? (
         <section className="card space-y-3 p-6">
           <h2 className="font-display text-lg">No schedule for the week of {missing.week_start}</h2>
@@ -177,7 +271,7 @@ export default function AdminSchedulesPage() {
               if (!holidayDate || !holidayName.trim()) return;
               await api.saveHoliday({ date: holidayDate, name: holidayName.trim() });
               setHolidayName("");
-              await load();
+              setHolidays(await api.holidays());
             }}
           >
             Save holiday

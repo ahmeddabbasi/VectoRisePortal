@@ -19,6 +19,7 @@ import { NotificationAccessButton } from "@/components/NotificationAccessButton"
 import { PushBell } from "@/components/PushBell";
 
 import { useAuth } from "@/contexts/AuthContext";
+import { usePortalStatus } from "@/contexts/PortalStatusContext";
 
 import { cn } from "@/lib/cn";
 
@@ -109,6 +110,7 @@ function NavSection({
   mobile?: boolean;
 
 }) {
+  const { schedulePending } = usePortalStatus();
 
   return (
 
@@ -133,6 +135,7 @@ function NavSection({
             onClick={onNavigate}
 
             onMouseEnter={() => prefetch(link.href)}
+            onFocus={() => prefetch(link.href)}
 
             className={cn(
 
@@ -155,6 +158,9 @@ function NavSection({
               {!mobile ? <span className="mr-2 text-white/40">{link.index}</span> : null}
 
               {link.label}
+              {link.href === "/admin/schedules" && schedulePending > 0 ? (
+                <span className="ml-2 rounded-full bg-[#b6e23a] px-1.5 py-0.5 text-[10px] font-semibold normal-case tracking-normal text-[#0f1c2e]">{schedulePending}</span>
+              ) : null}
 
             </span>
 

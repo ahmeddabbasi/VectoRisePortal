@@ -75,22 +75,6 @@ export function PushSurfaces() {
     <>
       <p className="sr-only" aria-live="polite">{push.note || ""}</p>
         <>
-          <div className={`relative z-10 grid transition-[grid-template-rows,opacity] duration-300 ${push.bannerOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`} aria-hidden={!push.bannerOpen}>
-            <div className="overflow-hidden">
-              <div className="px-4 pt-4 sm:px-5 md:px-10 lg:pl-12 lg:pr-44 lg:pt-8">
-                <div className="flex w-full flex-col items-stretch gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white/95 px-4 py-3 shadow-nav backdrop-blur-2xl sm:flex-row sm:items-center" role="region" aria-label="Notifications">
-                  <p className="min-w-0 flex-1 text-sm leading-5">{bannerCopy(state, facts)}</p>
-                  <div className="flex shrink-0 flex-wrap gap-2">
-                    {state === "CAN_ENABLE" ? <button type="button" className="btn-primary" onClick={push.enable}>Enable</button> : null}
-                    {state === "DENIED" ? <button type="button" className="btn-secondary" onClick={push.refresh}>I&apos;ve turned it on</button> : null}
-                    {state === "NEEDS_INSTALL_IOS" ? <button type="button" className="btn-primary" onClick={push.showGuide}>Show the steps</button> : null}
-                    {state === "IN_APP_BROWSER" ? <button type="button" className="btn-primary" onClick={push.copyLink}>Copy link</button> : null}
-                    {push.canInstall && state === "CAN_ENABLE" ? <button type="button" className="btn-secondary" onClick={push.installApp}>Install app</button> : null}
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
           {push.dialogOpen ? (
             <div className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0f1c2e]/40 p-4 sm:items-center" role="presentation">
               <div ref={dialogRef} className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-nav" role="dialog" aria-modal="true" aria-labelledby="push-dialog-title" onKeyDown={onDialogKey}>
@@ -174,7 +158,7 @@ export function PushGate() {
   );
 }
 
-function bannerCopy(state: PushState, facts: { os: string }) {
+export function bannerCopy(state: PushState, facts: { os: string }) {
   if (state === "NEEDS_INSTALL_IOS") return "On iPhone, notifications need VectoRise on your Home Screen.";
   if (state === "IOS_TOO_OLD") return "Notifications need iOS 16.4 or newer. You can update this iPhone in Settings.";
   if (state === "IN_APP_BROWSER") return inAppAdvice(facts);

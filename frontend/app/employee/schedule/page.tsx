@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
+import { usePortalStatus } from "@/contexts/PortalStatusContext";
 import { api } from "@/lib/api";
 import { getApiError } from "@/lib/violations";
 
@@ -177,28 +178,33 @@ function WeekEditor({
 }
 
 export default function EmployeeSchedulePage() {
-  const [page, setPage] = useState<any | null>(null);
+  const { notificationUnread } = usePortalStatus();
+  const [page, setPage] = useState<any | null>(() => api.peek("/api/employee/weekly-schedule"));
   const [error, setError] = useState<string | null>(null);
 
-  async function load() {
+  async function load(fresh = false) {
+    const cached = api.peek<any>("/api/employee/weekly-schedule");
+    if (cached) setPage(cached);
     try {
-      setPage(await api.weeklySchedule());
+      setPage(await api.weeklySchedule(fresh || !cached));
       setError(null);
     } catch (err) {
-      setError(getApiError(err).message);
+      if (!cached) setError(getApiError(err).message);
     }
   }
 
   useEffect(() => {
-    load();
-    const onFocus = () => load();
+    load(true);
+    const onFocus = () => {
+      if (!document.hidden) load(true);
+    };
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
     };
-  }, []);
+  }, [notificationUnread]);
 
   if (!page && !error) return <PageSkeleton />;
 
@@ -212,7 +218,7 @@ export default function EmployeeSchedulePage() {
       {error ? (
         <div className="card space-y-3 p-6">
           <p className="text-sm">{error}</p>
-          <button type="button" className="btn-secondary" onClick={load}>Try again</button>
+          <button type="button" className="btn-secondary" onClick={() => load(true)}>Try again</button>
         </div>
       ) : null}
       {page ? (

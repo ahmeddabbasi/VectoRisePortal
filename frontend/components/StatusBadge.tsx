@@ -8,6 +8,7 @@ const STYLES: Record<string, string> = {
   open: "bg-amber-100 text-amber-800",
   under_review: "bg-blue-100 text-blue-800",
   resolved: "bg-emerald-100 text-emerald-800",
+  pending: "bg-amber-100 text-amber-800",
   approved: "bg-emerald-100 text-emerald-800",
   rejected: "bg-red-100 text-red-800",
   not_started: "bg-slate-100 text-slate-700",

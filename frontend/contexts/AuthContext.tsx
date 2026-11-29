@@ -29,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }).catch(() => undefined);
     }
     window.localStorage.removeItem("vectorise_push_endpoint");
+    api.clearCache();
     clearAuth();
     setUser(null);
     window.location.href = "/login";

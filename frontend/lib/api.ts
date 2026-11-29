@@ -1,3 +1,4 @@
+import { cacheKey, canServe, isFresh } from "@/lib/cache.mjs";
 import { getStoredAuth, getToken, storeAuth } from "@/lib/auth";
 import { ApiError, type ViolationDetail } from "@/lib/violations";
 import { ATTEMPT_TIMEOUT_MS, createSharedWake, runWithRetry } from "@/lib/retry.mjs";
@@ -78,8 +79,19 @@ function qs(params: Record<string, string | undefined>) {
   return s ? `?${s}` : "";
 }
 
-const responseCache = new Map<string, { expires: number; data: unknown }>();
+type CacheEntry = { freshUntil: number; holdUntil: number; data: unknown };
+const responseCache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
+const listeners = new Set<(prefix: string) => void>();
+const HOLD_MS = 10 * 60 * 1000;
+
+function ownerKey(method: string, path: string) {
+  return cacheKey(getStoredAuth()?.email, method, path);
+}
+
+function notify(prefix: string) {
+  listeners.forEach((listener) => listener(prefix));
+}
 
 const STATIC_PATHS = ["/api/admin/departments", "/api/categories"];
 const DASHBOARD_PATHS = ["/api/admin/dashboard", "/api/employee/dashboard"];
@@ -134,18 +146,29 @@ async function resilientFetch(path: string, options: RequestInit, auth: boolean,
 
 const INVALIDATION_MAP: Record<string, string[]> = {
   "/api/admin/employees": ["/api/admin/employees", "/api/admin/dashboard", "/api/hrm"],
-  "/api/admin/team-assignments": ["/api/admin/team-assignments", "/api/team"],
   "/api/admin/departments": ["/api/admin/departments", "/api/admin/employees"],
   "/api/admin/settings": ["/api/admin/settings"],
   "/api/admin/evaluations": ["/api/admin/evaluations", "/api/admin/performance"],
   "/api/admin/announcements": ["/api/admin/announcements", "/api/chat/announcements", "/api/notifications"],
-  "/api/hrm/tasks": ["/api/hrm/tasks", "/api/admin/dashboard", "/api/employee/tasks", "/api/hrm/reports"],
-  "/api/hrm/attendance": ["/api/hrm/attendance", "/api/admin/dashboard"],
+  "/api/hrm/attendance": ["/api/hrm/attendance", "/api/admin/dashboard", "/api/employee/dashboard", "/api/oversight"],
   "/api/hrm/exceptions": ["/api/hrm/exceptions", "/api/employee/exceptions"],
-  "/api/hrm/schedules": ["/api/hrm/schedules", "/api/employee/schedule"],
+  "/api/hrm/schedules": ["/api/hrm/schedules", "/api/employee/schedule", "/api/hrm/weekly-schedules", "/api/employee/weekly-schedule"],
+  "/api/hrm/weekly-schedules": [
+    "/api/hrm/weekly-schedules",
+    "/api/employee/weekly-schedule",
+    "/api/hrm/attendance",
+    "/api/employee/attendance",
+    "/api/oversight",
+    "/api/notifications",
+    "/api/admin/dashboard",
+    "/api/employee/dashboard",
+  ],
+  "/api/employee/weekly-schedule": ["/api/employee/weekly-schedule", "/api/hrm/weekly-schedules", "/api/notifications"],
+  "/api/hrm/tasks": ["/api/hrm/tasks", "/api/employee/tasks", "/api/admin/dashboard", "/api/employee/dashboard", "/api/notifications", "/api/oversight"],
+  "/api/employee/tasks": ["/api/employee/tasks", "/api/hrm/tasks", "/api/employee/dashboard", "/api/notifications"],
+  "/api/admin/team-assignments": ["/api/admin/team-assignments", "/api/team", "/api/oversight"],
   "/api/employee/attendance": ["/api/employee/attendance", "/api/employee/dashboard", "/api/hrm/attendance"],
   "/api/employee/profile": ["/api/employee/profile"],
-  "/api/employee/tasks": ["/api/employee/tasks", "/api/hrm/tasks", "/api/employee/dashboard"],
   "/api/chat": ["/api/chat"],
   "/api/notifications": ["/api/notifications"],
   "/api/sync": [
@@ -162,13 +185,17 @@ const INVALIDATION_MAP: Record<string, string[]> = {
 
 function invalidateCache(path: string) {
   const prefixes = new Set<string>();
+  const clean = path.split("?")[0];
   for (const [key, targets] of Object.entries(INVALIDATION_MAP)) {
-    if (path.startsWith(key)) targets.forEach((t) => prefixes.add(t));
+    if (clean.startsWith(key)) targets.forEach((target) => prefixes.add(target));
   }
-  if (!prefixes.size) prefixes.add(path.split("?")[0]);
+  const parts = clean.split("/").filter(Boolean);
+  if (parts.length >= 3) prefixes.add(`/${parts.slice(0, 3).join("/")}`);
+  if (!prefixes.size) prefixes.add(clean);
   for (const key of [...responseCache.keys()]) {
-    if ([...prefixes].some((p) => key.includes(p))) responseCache.delete(key);
+    if ([...prefixes].some((prefix) => key.includes(prefix))) responseCache.delete(key);
   }
+  prefixes.forEach((prefix) => notify(prefix));
 }
 
 function authHeaders(): HeadersInit {
@@ -183,51 +210,61 @@ async function fetchJson<T>(
   fetchOptions: FetchOptions = {},
 ): Promise<T> {
   const method = options.method || "GET";
-  const oversight = path.startsWith("/api/oversight");
-  const cacheable = method === "GET" && !fetchOptions.fresh && !oversight;
-  const cacheKey = `${method}:${path}`;
-  if (cacheable) {
-    const cached = responseCache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) return cached.data as T;
-    const pending = inflight.get(cacheKey);
-    if (pending) return pending as Promise<T>;
-  }
+  const cacheable = method === "GET";
+  const key = ownerKey(method, path);
+  const now = Date.now();
+  const cached = responseCache.get(key);
 
-  const request = (async () => {
-    if (path !== "/health") await wakeApi();
-    const idempotent = fetchOptions.idempotent ?? method === "GET";
-    const res = await resilientFetch(path, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...options.headers },
-    }, auth, idempotent);
-    if (res.status === 401 && auth) {
-      onUnauthorized?.();
-      throw new Error("Session expired. Please sign in again.");
-    }
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      const detail = err.detail;
-      if (detail && typeof detail === "object" && !Array.isArray(detail) && "code" in detail) {
-        const violation = detail as ViolationDetail;
-        throw new ApiError(violation.message || violation.title, violation);
+  const start = () => {
+    const request = (async () => {
+      if (path !== "/health") await wakeApi();
+      const idempotent = fetchOptions.idempotent ?? method === "GET";
+      const res = await resilientFetch(path, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...options.headers },
+      }, auth, idempotent);
+      if (res.status === 401 && auth) {
+        onUnauthorized?.();
+        throw new Error("Session expired. Please sign in again.");
       }
-      const message = typeof detail === "string"
-        ? detail
-        : Array.isArray(detail)
-          ? detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join(", ")
-          : FRIENDLY_FAILURE;
-      throw new Error(message || FRIENDLY_FAILURE);
-    }
-    if (res.status === 204) return {} as T;
-    const data = await res.json();
-    if (method === "GET" && !fetchOptions.fresh && !oversight) {
-      responseCache.set(cacheKey, { expires: Date.now() + cacheTtl(path), data });
-    }
-    return data;
-  })().finally(() => inflight.delete(cacheKey));
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        const detail = err.detail;
+        if (detail && typeof detail === "object" && !Array.isArray(detail) && "code" in detail) {
+          const violation = detail as ViolationDetail;
+          throw new ApiError(violation.message || violation.title, violation);
+        }
+        const message = typeof detail === "string"
+          ? detail
+          : Array.isArray(detail)
+            ? detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join(", ")
+            : FRIENDLY_FAILURE;
+        throw new Error(message || FRIENDLY_FAILURE);
+      }
+      if (res.status === 204) return {} as T;
+      const data = await res.json();
+      if (cacheable) {
+        const freshUntil = Date.now() + cacheTtl(path);
+        responseCache.set(key, { freshUntil, holdUntil: freshUntil + HOLD_MS, data });
+      }
+      return data;
+    })();
+    if (cacheable) inflight.set(key, request.finally(() => inflight.delete(key)));
+    return request;
+  };
 
-  if (cacheable) inflight.set(cacheKey, request);
-  return request as Promise<T>;
+  if (cacheable && !fetchOptions.fresh && canServe(cached, now) && isFresh(cached, now)) {
+    return cached?.data as T;
+  }
+  if (cacheable && !fetchOptions.fresh && canServe(cached, now)) {
+    if (!inflight.get(key)) {
+      void start().then(() => notify(path.split("?")[0])).catch(() => undefined);
+    }
+    return cached?.data as T;
+  }
+  const pending = inflight.get(key);
+  if (cacheable && pending && !fetchOptions.fresh) return pending as Promise<T>;
+  return start();
 }
 
 function post<T>(path: string, body?: unknown, timeoutMs?: number) {
@@ -265,13 +302,21 @@ export const paths = {
 };
 
 export const api = {
-  getCached<T>(path: string): T | null {
-    const cached = responseCache.get(`GET:${path}`);
-    if (cached && cached.expires > Date.now()) return cached.data as T;
+  peek<T>(path: string): T | null {
+    const cached = responseCache.get(ownerKey("GET", path));
+    if (canServe(cached, Date.now())) return cached?.data as T;
     return null;
+  },
+  getCached<T>(path: string): T | null {
+    return api.peek<T>(path);
+  },
+  subscribe(listener: (prefix: string) => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   },
   clearCache() {
     responseCache.clear();
+    inflight.clear();
   },
   paths,
   login: (email: string, password: string) =>
@@ -413,11 +458,12 @@ export const api = {
   employeeAttendance: () => fetchJson<any[]>("/api/employee/attendance"),
   checkIn: () => post<any>("/api/employee/attendance/check-in"),
   checkOut: () => post<any>("/api/employee/attendance/check-out"),
-  weeklySchedule: () => fetchJson<any>("/api/employee/weekly-schedule"),
+  weeklySchedule: (fresh = false) => fetchJson<any>("/api/employee/weekly-schedule", {}, true, { fresh }),
   submitWeeklySchedule: (data: Record<string, unknown>) => post<any>("/api/employee/weekly-schedule", data),
   withdrawWeeklySchedule: (id: number) => post<any>(`/api/employee/weekly-schedule/${id}/withdraw`),
   readWeeklySchedule: (employeeId: number) => fetchJson<any>(`/api/employee/weekly-schedule/read/${employeeId}`),
-  weeklyQueue: () => fetchJson<any>("/api/hrm/weekly-schedules"),
+  weeklyList: (path: string, fresh = false) => fetchJson<any>(path, {}, true, { fresh }),
+  weeklyQueue: () => fetchJson<any>("/api/hrm/weekly-schedules?status=pending&page_size=1"),
   missingSchedules: () => fetchJson<any>("/api/hrm/weekly-schedules/missing"),
   remindSchedules: () => post<any>("/api/hrm/weekly-schedules/remind"),
   schedulePreview: () => fetchJson<any>("/api/hrm/weekly-schedules/default-preview"),
@@ -544,7 +590,7 @@ export const api = {
       "/admin/employees": ["/api/admin/employees", "/api/admin/departments"],
       "/admin/departments": ["/api/admin/departments"],
       "/admin/attendance": ["/api/hrm/attendance/summary", "/api/hrm/attendance"],
-      "/admin/schedules": ["/api/hrm/schedule-changes", "/api/hrm/schedules"],
+      "/admin/schedules": ["/api/hrm/weekly-schedules?status=all&page=1&page_size=20", "/api/hrm/weekly-schedules/missing", "/api/hrm/holidays"],
       "/admin/tasks": ["/api/hrm/tasks", "/api/admin/employees"],
       "/admin/exceptions": ["/api/hrm/exceptions"],
       "/admin/reports": ["/api/hrm/reports", "/api/admin/performance/scores"],
@@ -556,7 +602,7 @@ export const api = {
       "/admin/chat": ["/api/chat/conversations", "/api/chat/users", "/api/chat/announcements"],
       "/employee/dashboard": ["/api/employee/dashboard"],
       "/employee/attendance": ["/api/employee/attendance"],
-      "/employee/schedule": ["/api/employee/schedule"],
+      "/employee/schedule": ["/api/employee/weekly-schedule"],
       "/employee/tasks": ["/api/employee/tasks"],
       "/employee/performance": ["/api/employee/performance"],
       "/employee/exceptions": ["/api/employee/exceptions"],
