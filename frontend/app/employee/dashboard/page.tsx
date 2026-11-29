@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { KpiGrid } from "@/components/KpiGrid";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiSkeleton } from "@/components/InlineSkeleton";
@@ -18,6 +18,19 @@ export default function EmployeeDashboardPage() {
   );
   const [loading, setLoading] = useState(false);
   const [alert, setAlert] = useState<ViolationDetail | null>(null);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      api.employeeDashboard().then(setData).catch(() => undefined);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [setData]);
 
   async function handleCheckIn() {
     setLoading(true);
@@ -77,14 +90,20 @@ export default function EmployeeDashboardPage() {
           <div>
             <p className="kpi-label">Attendance Status</p>
             <div className="mt-2 flex items-center gap-3">
-              <StatusBadge status={attendance.status || "incomplete"} />
+              {attendance.id ? <StatusBadge status={attendance.status} /> : null}
               <span className="text-sm text-muted-foreground">
-                {data.is_checked_in ? "Currently working" : attendance.check_in_at ? "Checked out" : "Not checked in"}
+                {data.attendance_text || "Not checked in"}
+                {data.attendance_detail ? ` · ${data.attendance_detail}` : ""}
               </span>
             </div>
+            {data.scheduled_label ? <p className="mt-2 text-sm text-muted-foreground">{data.scheduled_label} PKT</p> : null}
+            {data.hours_label ? <p className="mt-1 text-sm">{data.hours_label}</p> : null}
           </div>
           <div className="flex gap-3">
-            {!data.is_checked_in && !attendance.check_out_at ? (
+            {data.schedule_state && data.schedule_state.can_check_in === false ? (
+              <Link href="/employee/schedule" className="btn-primary">{data.schedule_state.state === "rejected" ? "Edit schedule" : "Set schedule"}</Link>
+            ) : null}
+            {data.schedule_state?.can_check_in !== false && !data.is_checked_in && !attendance.check_out_at ? (
               <button className="btn-primary" onClick={handleCheckIn} disabled={loading}>Check In</button>
             ) : null}
             {data.is_checked_in ? (

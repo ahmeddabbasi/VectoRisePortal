@@ -3,6 +3,7 @@
 import { PageHeader } from "@/components/PageHeader";
 import { api } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
+import { formatPkt } from "@/lib/time";
 
 export default function ErrorReportsPage() {
   const { data, loading } = useApiQuery(() => api.adminErrors(), () => api.getCached<any[]>("/api/admin/errors"));
@@ -21,7 +22,7 @@ export default function ErrorReportsPage() {
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="table-row">
-                <td className="px-4 py-3">{row.created_at ? new Date(row.created_at).toLocaleString() : "—"}</td>
+                <td className="px-4 py-3">{row.created_at ? `${formatPkt(row.created_at)} PKT` : "—"}</td>
                 <td className="px-4 py-3">{row.status_code}</td>
                 <td className="px-4 py-3">{row.method} {row.path}</td>
                 <td className="px-4 py-3">{row.message}</td>

@@ -1,8 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { AuthUser, clearAuth, getHomeRoute, getStoredAuth, storeAuth } from "@/lib/auth";
-import { api, setOnUnauthorized } from "@/lib/api";
+import { AuthUser, clearAuth, getHomeRoute, getStoredAuth, getToken, storeAuth } from "@/lib/auth";
+import { API_URL, api, setOnUnauthorized } from "@/lib/api";
 
 type AuthContextValue = {
   user: AuthUser | null;
@@ -18,6 +18,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const logout = useCallback(() => {
+    const endpoint = window.localStorage.getItem("vectorise_push_endpoint");
+    const token = getToken();
+    if (endpoint && token) {
+      fetch(`${API_URL}/api/push/unsubscribe`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint }),
+        keepalive: true,
+      }).catch(() => undefined);
+    }
+    window.localStorage.removeItem("vectorise_push_endpoint");
     clearAuth();
     setUser(null);
     window.location.href = "/login";
@@ -49,9 +60,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         storeAuth(authUser);
         setUser(authUser);
       })
-      .catch(() => {
-        clearAuth();
-        setUser(null);
+      .catch((err: Error) => {
+        if (err?.message === "Session expired. Please sign in again.") {
+          clearAuth();
+          setUser(null);
+        }
       });
   }, []);
 

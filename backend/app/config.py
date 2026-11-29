@@ -42,8 +42,11 @@ class Settings(BaseSettings):
 
     upload_dir: str = str(DATA_ROOT / "uploads")
     max_upload_mb: int = 5
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = "mailto:admin@vectoriseinc.dev"
     daily_jobs_hour: int = 23
-    daily_jobs_minute: int = 0
+    daily_jobs_minute: int = 59
 
     @property
     def is_production(self) -> bool:

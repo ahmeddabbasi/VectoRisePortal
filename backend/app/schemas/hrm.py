@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from app.core.text_guard import (
     ATTENDANCE_STATUSES,
@@ -268,13 +268,30 @@ class AttendanceRecordOut(BaseModel):
     work_date: date
     scheduled_start: datetime | None = None
     scheduled_end: datetime | None = None
+    scheduled_start_time: str | None = None
+    scheduled_end_time: str | None = None
     check_in_at: datetime | None = None
     check_out_at: datetime | None = None
     status: str
     check_in_status: str | None = None
     check_out_status: str | None = None
     total_minutes: int | None = None
+    minutes_late: int | None = None
+    minutes_short: int | None = None
+    overtime_minutes: int | None = None
+    hours_label: str | None = None
+    attendance_text: str | None = None
+    attendance_detail: str | None = None
+    scheduled_label: str | None = None
     is_corrected: bool = False
+    pre_schedule: bool | None = None
+    unscheduled_day: bool = False
+
+    @field_serializer("check_in_at", "check_out_at")
+    def _instant(self, value: datetime | None) -> str | None:
+        from app.core.time import as_utc_iso
+
+        return as_utc_iso(value)
 
 
 class AttendanceCorrect(BaseModel):

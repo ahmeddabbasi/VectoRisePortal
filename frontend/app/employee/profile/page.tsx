@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { PushPrompt } from "@/components/PushPrompt";
 import { TeamHierarchy } from "@/components/TeamHierarchy";
 import { api, fetchAuthedMedia } from "@/lib/api";
 
@@ -88,6 +89,7 @@ export default function EmployeeProfilePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Employee" title="My Profile" description="View and update your permitted profile information." />
+      <PushPrompt settings />
       {message ? <p className="text-sm text-brand">{message}</p> : null}
       <div className="card grid gap-4 p-6 md:grid-cols-2">
         <div className="md:col-span-2 flex items-center gap-4">

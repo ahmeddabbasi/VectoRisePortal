@@ -1,14 +1,17 @@
+import { pktDateISO } from "@/lib/time";
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
 export function getMonday(d = new Date()) {
-  const date = new Date(d);
-  const day = date.getDay();
-  const diff = date.getDate() - day + (day === 0 ? -6 : 1);
-  date.setDate(diff);
-  date.setHours(0, 0, 0, 0);
-  return date;
+  const iso = pktDateISO(d);
+  const [year, month, day] = iso.split("-").map(Number);
+  const weekday = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Karachi", weekday: "short" }).format(d);
+  const index = Math.max(0, WEEKDAYS.indexOf(weekday));
+  return new Date(Date.UTC(year, month - 1, day - index, -5, 0, 0));
 }
 
 export function formatDateISO(d: Date) {
-  return d.toISOString().slice(0, 10);
+  return pktDateISO(d);
 }
 
 export function addDays(d: Date, days: number) {

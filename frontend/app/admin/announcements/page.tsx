@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/InlineSkeleton";
 import { api } from "@/lib/api";
 import { useCachedQuery } from "@/lib/useApiQuery";
+import { formatPkt } from "@/lib/time";
 
 export default function AdminAnnouncementsPage() {
   const { data: history, loading, setData } = useCachedQuery(
@@ -86,7 +87,7 @@ export default function AdminAnnouncementsPage() {
             </div>
             <p className="mt-2 whitespace-pre-wrap text-sm text-muted-foreground">{item.body}</p>
             <p className="mt-3 font-mono-custom text-[10px] text-muted-foreground">
-              {item.created_by_name || "Admin"} · {new Date(item.created_at).toLocaleString()}
+              {item.created_by_name || "Admin"} · {formatPkt(item.created_at)} PKT
             </p>
           </div>
         ))}

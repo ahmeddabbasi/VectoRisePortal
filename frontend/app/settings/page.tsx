@@ -4,6 +4,7 @@ import { ArrowUpRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { api } from "@/lib/api";
+import { formatPkt } from "@/lib/time";
 
 export default function SettingsPage() {
   const [sources, setSources] = useState<any[]>([]);
@@ -122,7 +123,7 @@ export default function SettingsPage() {
         <h3 className="chart-title mb-2">Status</h3>
         <p>Status: {sync?.status || "unknown"}</p>
         <p className="text-sm text-muted-foreground">
-          Last sync: {sync?.last_sync_at ? new Date(sync.last_sync_at).toLocaleString() : "Never"}
+          Last sync: {sync?.last_sync_at ? `${formatPkt(sync.last_sync_at)} PKT` : "Never"}
         </p>
         <p className="text-sm text-muted-foreground">{sync?.message}</p>
         {typeof sync?.leads_upserted === "number" ? (
@@ -234,7 +235,7 @@ export default function SettingsPage() {
                 <td className="px-4 py-3">{s.category}</td>
                 <td className="px-4 py-3">{s.sheet_gid}</td>
                 <td className="px-4 py-3">{s.data_type}</td>
-                <td className="px-4 py-3">{s.last_sync_at ? new Date(s.last_sync_at).toLocaleString() : "—"}</td>
+                <td className="px-4 py-3">{s.last_sync_at ? `${formatPkt(s.last_sync_at)} PKT` : "—"}</td>
                 <td className="px-4 py-3">{s.last_sync_status || "—"}</td>
               </tr>
             ))}

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { usePortalStatus } from "@/contexts/PortalStatusContext";
 import { api } from "@/lib/api";
+import { formatPkt, formatPktTime } from "@/lib/time";
 
 type View = "announcements" | "chat";
 
@@ -184,7 +185,7 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
                           Announcement
                         </span>
                         <span className="text-[10px] text-muted-foreground">
-                          {new Date(a.created_at).toLocaleString()}
+                          {formatPkt(a.created_at)} PKT
                         </span>
                       </div>
                       <h3 className="font-display text-lg text-ink">{a.title}</h3>
@@ -212,7 +213,7 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
                       {!m.is_mine ? <p className="mb-1 text-[10px] font-medium opacity-70">{m.sender_name}</p> : null}
                       <p className="break-words">{m.body}</p>
                       <p className={`mt-1 text-[10px] ${m.is_mine ? "text-white/70" : "text-muted-foreground"}`}>
-                        {new Date(m.created_at).toLocaleTimeString()}
+                        {formatPktTime(m.created_at)}
                       </p>
                     </div>
                   </div>

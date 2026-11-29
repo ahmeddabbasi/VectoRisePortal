@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import { CHART } from "@/lib/brand";
+import { formatChartDay } from "@/lib/time";
 
 const ACTIVITY_SERIES = [
   { key: "emails", label: "Initial Emails", color: CHART.email },
@@ -27,8 +28,7 @@ const chartTooltipStyle = {
 };
 
 function formatChartDate(iso: string) {
-  const d = new Date(`${iso}T00:00:00`);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return formatChartDay(iso);
 }
 
 function normalizeActivityRow(row: Record<string, unknown>) {

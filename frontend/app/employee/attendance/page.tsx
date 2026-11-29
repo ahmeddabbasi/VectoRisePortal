@@ -6,6 +6,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api } from "@/lib/api";
 import { useCachedQuery } from "@/lib/useApiQuery";
+import { formatPktTime } from "@/lib/time";
 
 export default function EmployeeAttendancePage() {
   const { data: records, loading } = useCachedQuery(
@@ -24,9 +25,9 @@ export default function EmployeeAttendancePage() {
           <thead className="table-head">
             <tr>
               <th className="px-4 py-3">Date</th>
-              <th className="px-4 py-3">Check In</th>
-              <th className="px-4 py-3">Check Out</th>
-              <th className="px-4 py-3">Minutes</th>
+              <th className="px-4 py-3">Check-in (PKT)</th>
+              <th className="px-4 py-3">Check-out (PKT)</th>
+              <th className="px-4 py-3">Hours</th>
               <th className="px-4 py-3">Status</th>
             </tr>
           </thead>
@@ -34,10 +35,14 @@ export default function EmployeeAttendancePage() {
             {rows.map((r) => (
               <tr key={r.id} className="table-row">
                 <td className="px-4 py-3">{r.work_date}</td>
-                <td className="px-4 py-3">{r.check_in_at ? new Date(r.check_in_at).toLocaleTimeString() : "—"}</td>
-                <td className="px-4 py-3">{r.check_out_at ? new Date(r.check_out_at).toLocaleTimeString() : "—"}</td>
-                <td className="px-4 py-3">{r.total_minutes ?? "—"}</td>
-                <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+                <td className="px-4 py-3">{r.check_in_at ? formatPktTime(r.check_in_at) : "—"}</td>
+                <td className="px-4 py-3">{r.check_out_at ? formatPktTime(r.check_out_at) : "—"}</td>
+                <td className="px-4 py-3">{r.hours_label || "—"}</td>
+                <td className="px-4 py-3">
+                  <StatusBadge status={r.status} />
+                  {r.attendance_text ? <p className="mt-1 text-xs text-muted-foreground">{r.attendance_text}</p> : null}
+                  {r.attendance_detail ? <p className="text-xs text-muted-foreground">{r.attendance_detail}</p> : null}
+                </td>
               </tr>
             ))}
           </tbody>

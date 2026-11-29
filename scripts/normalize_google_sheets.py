@@ -214,9 +214,9 @@ def planned_header_changes(headers: list[str], extra_required: list[str]) -> dic
 
 
 def backup_tabs_in_place(sheets_service, gid_map: dict[int, str]) -> list[str]:
-    from datetime import datetime
+    from datetime import datetime, timezone
 
-    stamp = datetime.now().strftime("%Y-%m-%d %H-%M")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H-%M")
     requests = []
     for gid in list(LEAD_SHEETS) + list(LINKEDIN_SHEETS):
         title = gid_map.get(gid)

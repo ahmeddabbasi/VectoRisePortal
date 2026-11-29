@@ -13,6 +13,8 @@ export default function MyTeamPage() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [title, setTitle] = useState("");
   const [dueDate, setDueDate] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
   const [review, setReview] = useState({ taskId: 0, rating: "5", comments: "", status: "approved" });
   const [evaluation, setEvaluation] = useState({ period_start: "", period_end: "", score: "80", comments: "" });
   const [message, setMessage] = useState<string | null>(null);
@@ -46,16 +48,24 @@ export default function MyTeamPage() {
   }, [memberId]);
 
   async function assignTask() {
-    if (!memberId || !title.trim()) return;
+    if (!memberId || !title.trim() || saving) return;
     setError(null);
     setMessage(null);
+    setSaving(true);
     try {
-      await api.assignTeamTask(memberId, { title: title.trim(), due_date: dueDate || null, priority: "medium" });
+      if (files.length) {
+        await api.assignTeamTaskWithInstructions(memberId, title.trim(), dueDate, files);
+      } else {
+        await api.assignTeamTask(memberId, { title: title.trim(), due_date: dueDate || null, priority: "medium" });
+      }
       setTitle("");
+      setFiles([]);
       setTasks(await api.teamTasks(memberId));
       setMessage("Task assigned.");
     } catch (err: any) {
       setError(err.message);
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -121,8 +131,21 @@ export default function MyTeamPage() {
           <div className="grid gap-3 md:grid-cols-[1fr_auto_auto]">
             <input className="input" placeholder="Task title" value={title} onChange={(event) => setTitle(event.target.value)} />
             <input className="input" type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-            <button type="button" className="btn-primary" onClick={assignTask}>Assign task</button>
+            <button type="button" className="btn-primary" onClick={assignTask} disabled={saving}>{saving ? "Saving..." : "Assign task"}</button>
           </div>
+          <label
+            className="block rounded-xl border border-dashed border-[#0f1c2e]/20 p-4 text-sm"
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              event.preventDefault();
+              setFiles(Array.from(event.dataTransfer.files).slice(0, 5));
+            }}
+          >
+            Instruction files (PDF, DOC, or DOCX, up to 5 files, 10 MB each). Drop files here or choose them.
+            <input className="mt-2 block w-full text-sm" type="file" multiple accept=".pdf,.doc,.docx,application/pdf,application/msword" onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, 5))} />
+            <span className="mt-2 block text-xs text-muted-foreground">Word .doc files can contain macros. PDF or DOCX is safer.</span>
+            {files.map((file) => <span key={file.name} className="mt-2 mr-2 inline-flex rounded-full bg-ink/5 px-3 py-1 text-xs">{file.name} · {Math.max(1, Math.round(file.size / 1024))} KB</span>)}
+          </label>
         </div>
       ) : null}
       {tasks.map((task) => (

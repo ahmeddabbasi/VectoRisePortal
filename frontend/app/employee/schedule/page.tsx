@@ -1,179 +1,226 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { DataTable } from "@/components/DataTable";
 import { PageHeader } from "@/components/PageHeader";
-import { RuleViolationAlert } from "@/components/RuleViolationAlert";
+import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api } from "@/lib/api";
-import { getApiError, type ViolationDetail } from "@/lib/violations";
-import { DAY_NAMES, addDays, formatDateISO, getMonday } from "@/lib/dates";
+import { getApiError } from "@/lib/violations";
+
+const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 type DayForm = {
-  day_of_week: number;
+  work_date: string;
+  weekday: number;
   is_working_day: boolean;
   start_time: string;
   end_time: string;
-  break_minutes: number;
-  notes: string;
 };
 
-const defaultDays = (): DayForm[] =>
-  [0, 1, 2, 3, 4].map((d) => ({
-    day_of_week: d,
-    is_working_day: true,
-    start_time: "09:00",
-    end_time: "17:00",
-    break_minutes: 60,
-    notes: "",
+function asDays(rows: any[]): DayForm[] {
+  return rows.map((day) => ({
+    work_date: day.work_date,
+    weekday: day.weekday,
+    is_working_day: Boolean(day.is_working_day),
+    start_time: day.start_time || "09:00",
+    end_time: day.end_time || "17:00",
   }));
+}
 
-export default function EmployeeSchedulePage() {
-  const [weekStart, setWeekStart] = useState(formatDateISO(getMonday()));
-  const [days, setDays] = useState<DayForm[]>(defaultDays());
-  const [existing, setExisting] = useState<any[]>([]);
-  const [locked, setLocked] = useState(false);
+function WeekEditor({
+  week,
+  today,
+  onSubmitted,
+}: {
+  week: any;
+  today: string;
+  onSubmitted: () => Promise<void>;
+}) {
+  const [days, setDays] = useState<DayForm[]>(asDays(week.days || []));
+  const [seconds, setSeconds] = useState(Number(week.seconds_remaining || 0));
   const [message, setMessage] = useState<string | null>(null);
-  const [alert, setAlert] = useState<ViolationDetail | null>(null);
-  const [changeReason, setChangeReason] = useState("");
-  const [changeProposal, setChangeProposal] = useState("");
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    api.getSchedule(weekStart).then((rows) => {
-      setExisting(rows);
-      setLocked(rows.some((r: any) => r.status === "locked"));
-      if (rows.length) {
-        setDays(
-          [0, 1, 2, 3, 4].map((d) => {
-            const row = rows.find((r: any) => r.day_of_week === d);
-            return row
-              ? {
-                  day_of_week: d,
-                  is_working_day: row.is_working_day,
-                  start_time: row.start_time?.slice(0, 5) || "09:00",
-                  end_time: row.end_time?.slice(0, 5) || "17:00",
-                  break_minutes: row.break_minutes || 60,
-                  notes: row.notes || "",
-                }
-              : defaultDays()[d];
-          })
-        );
-      }
-    }).catch(() => setExisting([]));
-  }, [weekStart]);
+    setDays(asDays(week.days || []));
+    setSeconds(Number(week.seconds_remaining || 0));
+  }, [week]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setSeconds((value) => value - 1), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function update(index: number, patch: Partial<DayForm>) {
+    setDays((current) => current.map((day, item) => (item === index ? { ...day, ...patch } : day)));
+  }
 
   async function submit() {
+    setSaving(true);
     setMessage(null);
-    setAlert(null);
+    setErrors({});
     try {
-      await api.submitSchedule({ week_start: weekStart, days });
-      setMessage("Schedule submitted successfully.");
-      setExisting(await api.getSchedule(weekStart));
-    } catch (e) {
-      const { message: errMessage, violation } = getApiError(e);
-      if (violation) setAlert(violation);
-      else setMessage(errMessage);
+      await api.submitWeeklySchedule({
+        week_start: week.week_start,
+        days: days.map((day) => ({
+          work_date: day.work_date,
+          is_working_day: day.is_working_day,
+          start_time: day.is_working_day ? day.start_time : null,
+          end_time: day.is_working_day ? day.end_time : null,
+        })),
+      });
+      setMessage(week.past_deadline ? "Submitted. This one is marked late." : "Submitted for approval.");
+      await onSubmitted();
+    } catch (error) {
+      const parsed = getApiError(error);
+      const extra = (error as { violation?: { errors?: { work_date: string; message: string }[] } }).violation?.errors || [];
+      setErrors(Object.fromEntries(extra.map((item) => [item.work_date, item.message])));
+      setMessage(parsed.message);
+    } finally {
+      setSaving(false);
     }
   }
 
-  async function requestChange() {
+  async function withdraw() {
+    if (!week.schedule_id) return;
+    setSaving(true);
     setMessage(null);
-    setAlert(null);
     try {
-      await api.requestScheduleChange({
-        reason: changeReason,
-        proposed_changes: changeProposal,
-      });
-      setMessage("Change request submitted for admin review.");
-      setChangeReason("");
-      setChangeProposal("");
-    } catch (e) {
-      const { message: errMessage, violation } = getApiError(e);
-      if (violation) setAlert(violation);
-      else setMessage(errMessage);
+      await api.withdrawWeeklySchedule(week.schedule_id);
+      setMessage("Withdrawn. You can edit and submit again.");
+      await onSubmitted();
+    } catch (error) {
+      setMessage(getApiError(error).message);
+    } finally {
+      setSaving(false);
     }
   }
+
+  const hours = days.reduce((total, day) => {
+    if (!day.is_working_day) return total;
+    const [sh, sm] = day.start_time.split(":").map(Number);
+    const [eh, em] = day.end_time.split(":").map(Number);
+    return total + Math.max(eh * 60 + em - (sh * 60 + sm), 0);
+  }, 0);
+  const workingCount = days.filter((day) => day.is_working_day).length;
+  const countdown = seconds > 0 ? `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m` : "Deadline passed";
+
+  return (
+    <section className="card space-y-4 p-4 sm:p-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg">Week of {week.week_start} <span className="text-sm text-muted-foreground">PKT</span></h2>
+          <p className="text-sm text-muted-foreground">Due {week.deadline_label} PKT · {countdown}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={week.status === "not_submitted" ? "draft" : week.status} />
+          {week.is_late_submission ? <StatusBadge status="late" /> : null}
+        </div>
+      </div>
+      <p className="text-sm">{workingCount} days, {Math.floor(hours / 60)}h {hours % 60}m</p>
+      {week.review_note ? <p className="text-sm text-amber-800">{week.review_note}</p> : null}
+      {message ? <p className="text-sm text-brand">{message}</p> : null}
+      <div className="space-y-3">
+        {days.map((day, index) => {
+          const past = day.work_date < today;
+          return (
+            <div key={day.work_date} className="grid gap-2 rounded-xl border border-ink/10 p-3 md:grid-cols-[8rem_7rem_1fr_1fr] md:items-center">
+              <div>
+                <p className="font-medium">{DAY_NAMES[day.weekday]}</p>
+                <p className="text-xs text-muted-foreground">{day.work_date}</p>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={day.is_working_day}
+                  disabled={!week.editable || past}
+                  onChange={(event) => update(index, { is_working_day: event.target.checked })}
+                />
+                {day.is_working_day ? "Working" : "Off"}
+              </label>
+              <input
+                aria-label={`${DAY_NAMES[day.weekday]} start`}
+                type="time"
+                step={300}
+                className="input"
+                value={day.start_time}
+                disabled={!week.editable || past || !day.is_working_day}
+                onChange={(event) => update(index, { start_time: event.target.value })}
+              />
+              <input
+                aria-label={`${DAY_NAMES[day.weekday]} end`}
+                type="time"
+                step={300}
+                className="input"
+                value={day.end_time}
+                disabled={!week.editable || past || !day.is_working_day}
+                onChange={(event) => update(index, { end_time: event.target.value })}
+              />
+              {errors[day.work_date] ? <p className="text-sm text-red-700 md:col-span-4">{errors[day.work_date]}</p> : null}
+            </div>
+          );
+        })}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        {week.editable ? (
+          <button type="button" className="btn-primary" onClick={submit} disabled={saving}>
+            {week.status === "rejected" ? "Edit and resubmit" : "Submit schedule"}
+          </button>
+        ) : null}
+        {week.status === "pending" ? (
+          <button type="button" className="btn-secondary" onClick={withdraw} disabled={saving}>Withdraw</button>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+export default function EmployeeSchedulePage() {
+  const [page, setPage] = useState<any | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function load() {
+    try {
+      setPage(await api.weeklySchedule());
+      setError(null);
+    } catch (err) {
+      setError(getApiError(err).message);
+    }
+  }
+
+  useEffect(() => {
+    load();
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+
+  if (!page && !error) return <PageSkeleton />;
 
   return (
     <div className="space-y-8">
       <PageHeader
         eyebrow="Employee"
-        title="Work Schedule"
-        description="Submit your weekly schedule by Friday. Locked schedules require admin approval to change."
+        title="My Weekly Schedule"
+        description="Submit next week before Sunday 9:00 PM PKT. An admin approves it before it takes effect."
       />
-
-      <div className="card flex flex-wrap items-center gap-4 p-4">
-        <label className="kpi-label">Week starting</label>
-        <input
-          type="date"
-          className="input"
-          value={weekStart}
-          onChange={(e) => setWeekStart(e.target.value)}
-        />
-        {locked ? <StatusBadge status="locked" /> : existing.length ? <StatusBadge status="submitted" /> : <StatusBadge status="draft" />}
-      </div>
-
-      {alert ? <RuleViolationAlert violation={alert} onDismiss={() => setAlert(null)} /> : null}
-      {message ? <p className="text-sm text-brand">{message}</p> : null}
-
-      <DataTable minWidth="42rem">
-          <thead className="table-head">
-            <tr>
-              <th className="px-4 py-3">Day</th>
-              <th className="px-4 py-3">Working</th>
-              <th className="px-4 py-3">Start</th>
-              <th className="px-4 py-3">End</th>
-              <th className="px-4 py-3">Break (min)</th>
-              <th className="px-4 py-3">Notes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map((day, idx) => (
-              <tr key={day.day_of_week} className="table-row">
-                <td className="px-4 py-3">{DAY_NAMES[day.day_of_week]}</td>
-                <td className="px-4 py-3">
-                  <input
-                    type="checkbox"
-                    checked={day.is_working_day}
-                    disabled={locked}
-                    onChange={(e) => {
-                      const next = [...days];
-                      next[idx] = { ...day, is_working_day: e.target.checked };
-                      setDays(next);
-                    }}
-                  />
-                </td>
-                <td className="px-4 py-3">
-                  <input className="input" type="time" value={day.start_time} disabled={locked || !day.is_working_day}
-                    onChange={(e) => { const next = [...days]; next[idx] = { ...day, start_time: e.target.value }; setDays(next); }} />
-                </td>
-                <td className="px-4 py-3">
-                  <input className="input" type="time" value={day.end_time} disabled={locked || !day.is_working_day}
-                    onChange={(e) => { const next = [...days]; next[idx] = { ...day, end_time: e.target.value }; setDays(next); }} />
-                </td>
-                <td className="px-4 py-3">
-                  <input className="input w-20" type="number" value={day.break_minutes} disabled={locked || !day.is_working_day}
-                    onChange={(e) => { const next = [...days]; next[idx] = { ...day, break_minutes: Number(e.target.value) }; setDays(next); }} />
-                </td>
-                <td className="px-4 py-3">
-                  <input className="input" value={day.notes} disabled={locked}
-                    onChange={(e) => { const next = [...days]; next[idx] = { ...day, notes: e.target.value }; setDays(next); }} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </DataTable>
-
-      {!locked ? (
-        <button type="button" className="btn-primary" onClick={submit}>Submit Schedule</button>
-      ) : (
-        <div className="card space-y-4 p-6">
-          <h2 className="font-display text-lg">Schedule Change Request</h2>
-          <input className="input w-full" placeholder="Reason for change" value={changeReason} onChange={(e) => setChangeReason(e.target.value)} />
-          <textarea className="input w-full min-h-24" placeholder="Describe proposed changes" value={changeProposal} onChange={(e) => setChangeProposal(e.target.value)} />
-          <button type="button" className="btn-secondary" onClick={requestChange}>Submit Change Request</button>
+      {error ? (
+        <div className="card space-y-3 p-6">
+          <p className="text-sm">{error}</p>
+          <button type="button" className="btn-secondary" onClick={load}>Try again</button>
         </div>
-      )}
+      ) : null}
+      {page ? (
+        <>
+          <WeekEditor week={{ ...page.current_week, editable: false, locked: true }} today={page.today} onSubmitted={load} />
+          <WeekEditor week={page.next_week} today={page.today} onSubmitted={load} />
+        </>
+      ) : null}
     </div>
   );
 }

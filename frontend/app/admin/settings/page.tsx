@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { PushPrompt } from "@/components/PushPrompt";
 import { api } from "@/lib/api";
 
 const SETTING_LABELS: Record<string, string> = {
@@ -23,6 +24,19 @@ const SETTING_LABELS: Record<string, string> = {
   oversight_task_overdue_days: "Days past a due date before an alert",
   oversight_review_pending_days: "Days a completed task can wait for review",
   oversight_review_period_days: "Days between performance reviews",
+  schedule_gate_enabled: "Require an approved schedule before check-in (true or false)",
+  schedule_carry_over: "Carry over the last approved week (true or false)",
+  early_check_in_minutes: "Minutes before the shift that check-in opens",
+  min_shift_hours: "Shortest scheduled shift (hours)",
+  max_shift_hours: "Longest scheduled shift (hours)",
+  weekly_submit_deadline_weekday: "Schedule due weekday (0=Mon, 6=Sun)",
+  weekly_submit_deadline_time: "Schedule due time (PKT)",
+  schedule_reminder_friday: "Friday reminder time (PKT)",
+  schedule_reminder_sunday: "Sunday reminder time (PKT)",
+  off_day_check_in: "Off-day check-in (allow_and_flag or block)",
+  open_checkin_policy: "Open check-in at day end",
+  eod_cutoff_time: "End-of-day job time (PKT)",
+  ios_require_home_screen: "Require the iPhone Home Screen app before the portal can be used (true or false). Leave false.",
 };
 
 export default function AdminWorkforceSettingsPage() {
@@ -36,7 +50,9 @@ export default function AdminWorkforceSettingsPage() {
   async function save() {
     setMessage(null);
     try {
-      const updated = await api.updateSettings(settings);
+      const hidden = new Set(["daily_jobs_last_pkt_date"]);
+      const visible = Object.fromEntries(Object.entries(settings).filter(([key]) => !hidden.has(key)));
+      const updated = await api.updateSettings(visible);
       setSettings(updated);
       setMessage("Settings saved.");
     } catch (e: any) {
@@ -47,9 +63,10 @@ export default function AdminWorkforceSettingsPage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Admin" title="Workforce Settings" description="Configure grace periods, working hours, penalties, and performance weights." />
+      <PushPrompt settings />
       {message ? <p className="text-sm text-brand">{message}</p> : null}
       <div className="card space-y-4 p-6">
-        {Object.entries(settings).map(([key, value]) => (
+        {Object.entries(settings).filter(([key]) => key !== "daily_jobs_last_pkt_date").map(([key, value]) => (
           <div key={key} className="grid gap-2 md:grid-cols-2 md:items-center">
             <label className="text-sm font-medium">{SETTING_LABELS[key] || key}</label>
             <input className="input" value={value} onChange={(e) => setSettings({ ...settings, [key]: e.target.value })} />

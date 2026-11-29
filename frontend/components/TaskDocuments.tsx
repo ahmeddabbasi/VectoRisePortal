@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, downloadAuthedFile, fetchAuthedBlob } from "@/lib/api";
+import { formatPkt } from "@/lib/time";
 
 type Preview = { url: string; name: string; type: string };
 
@@ -15,6 +16,8 @@ export function TaskDocuments({ taskId, canUpload = true }: { taskId: number; ca
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
+  const instructions = docs.filter((doc) => doc.kind === "instruction");
+  const submissions = docs.filter((doc) => doc.kind !== "instruction");
 
   useEffect(() => {
     api.taskDocuments(taskId).then(setDocs).catch(() => setDocs([]));
@@ -82,11 +85,23 @@ export function TaskDocuments({ taskId, canUpload = true }: { taskId: number; ca
         <p className="text-xs text-muted-foreground">Files stay available for 4 days, then they are removed.</p>
       )}
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {docs.length === 0 ? <p className="text-sm text-muted-foreground">No documents uploaded yet.</p> : null}
-      {docs.map((doc) => (
+      {instructions.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Instructions</p>
+          {instructions.map((doc) => (
+            <div key={doc.id} className="rounded-xl border border-[#0f1c2e]/10 px-3 py-2 text-sm">
+              <p className="font-medium">{doc.original_name}</p>
+              <p className="text-xs text-muted-foreground">{Math.max(1, Math.round((doc.size_bytes || 0) / 1024))} KB · {formatPkt(doc.created_at)} PKT</p>
+              <button type="button" className="mt-2 text-brand" onClick={() => downloadAuthedFile(doc.download_path, doc.original_name).catch(() => setError("Could not download that file"))}>Download</button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {submissions.length === 0 && instructions.length === 0 ? <p className="text-sm text-muted-foreground">No documents uploaded yet.</p> : null}
+      {submissions.map((doc) => (
         <div key={doc.id} className="rounded-xl border border-[#0f1c2e]/10 px-3 py-2 text-sm">
           <p className="font-medium">{doc.original_name}</p>
-          {doc.expires_at ? <p className="text-xs text-muted-foreground">Available until {new Date(doc.expires_at).toLocaleString()}</p> : null}
+          {doc.expires_at ? <p className="text-xs text-muted-foreground">Available until {formatPkt(doc.expires_at)} PKT</p> : null}
           <div className="mt-2 flex gap-3">
             <button type="button" className="text-brand" onClick={() => openPreview(doc)}>Preview</button>
             <button
@@ -128,7 +143,7 @@ export function DocumentList({ rows }: { rows: any[] }) {
           <span>
             <span className="block font-medium">{doc.original_name}</span>
             <span className="text-muted-foreground">{doc.employee_name} · {doc.task_title}</span>
-            {doc.expires_at ? <span className="block text-xs text-muted-foreground">Deleted from the database on {new Date(doc.expires_at).toLocaleString()}</span> : null}
+            {doc.expires_at ? <span className="block text-xs text-muted-foreground">Deleted from the database on {formatPkt(doc.expires_at)} PKT</span> : null}
           </span>
           <span className="text-brand">Download</span>
         </button>

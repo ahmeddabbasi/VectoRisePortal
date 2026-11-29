@@ -16,6 +16,8 @@ import { ChatAccessButton } from "@/components/ChatAccessButton";
 
 import { NotificationAccessButton } from "@/components/NotificationAccessButton";
 
+import { PushBell } from "@/components/PushBell";
+
 import { useAuth } from "@/contexts/AuthContext";
 
 import { cn } from "@/lib/cn";
@@ -122,6 +124,8 @@ export function EmployeeSidebar() {
           <BrandMark compact />
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+
+            <PushBell />
 
             <NotificationAccessButton href="/employee/notifications" variant="header" />
 

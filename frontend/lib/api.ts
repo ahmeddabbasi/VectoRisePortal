@@ -1,5 +1,6 @@
 import { getStoredAuth, getToken, storeAuth } from "@/lib/auth";
 import { ApiError, type ViolationDetail } from "@/lib/violations";
+import { ATTEMPT_TIMEOUT_MS, createSharedWake, runWithRetry } from "@/lib/retry.mjs";
 
 export { ApiError };
 export type { ViolationDetail };
@@ -94,7 +95,42 @@ function cacheTtl(path: string): number {
 type FetchOptions = {
   fresh?: boolean;
   timeoutMs?: number;
+  idempotent?: boolean;
 };
+
+const wake = createSharedWake();
+const FRIENDLY_FAILURE = "We couldn't complete that just now. Please try again.";
+
+export function wakeApi() {
+  return wake.start(() => resilientFetch("/health", { method: "GET" }, false, true));
+}
+
+async function resilientFetch(path: string, options: RequestInit, auth: boolean, idempotent: boolean) {
+  try {
+    return await runWithRetry(async () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
+      try {
+        return await fetch(`${API_URL}${path}`, {
+          ...options,
+          signal: controller.signal,
+          headers: {
+            ...(auth ? authHeaders() : {}),
+            ...options.headers,
+          },
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+    }, { idempotent });
+  } catch (error) {
+    const failed = error as { code?: string; name?: string };
+    if (failed?.code === "retry-budget" || failed?.name === "AbortError" || error instanceof TypeError) {
+      throw new Error(FRIENDLY_FAILURE);
+    }
+    throw error;
+  }
+}
 
 const INVALIDATION_MAP: Record<string, string[]> = {
   "/api/admin/employees": ["/api/admin/employees", "/api/admin/dashboard", "/api/hrm"],
@@ -157,58 +193,38 @@ async function fetchJson<T>(
     if (pending) return pending as Promise<T>;
   }
 
-  const controller = new AbortController();
-  const timeoutMs = fetchOptions.timeoutMs ?? 15000;
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-
-  const request = fetch(`${API_URL}${path}`, {
-    ...options,
-    signal: controller.signal,
-    headers: {
-      "Content-Type": "application/json",
-      ...(auth ? authHeaders() : {}),
-      ...options.headers,
-    },
-  })
-    .then(async (res) => {
-      clearTimeout(timeout);
-      if (res.status === 401 && auth) {
-        onUnauthorized?.();
-        throw new Error("Session expired. Please sign in again.");
+  const request = (async () => {
+    if (path !== "/health") await wakeApi();
+    const idempotent = fetchOptions.idempotent ?? method === "GET";
+    const res = await resilientFetch(path, {
+      ...options,
+      headers: { "Content-Type": "application/json", ...options.headers },
+    }, auth, idempotent);
+    if (res.status === 401 && auth) {
+      onUnauthorized?.();
+      throw new Error("Session expired. Please sign in again.");
+    }
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const detail = err.detail;
+      if (detail && typeof detail === "object" && !Array.isArray(detail) && "code" in detail) {
+        const violation = detail as ViolationDetail;
+        throw new ApiError(violation.message || violation.title, violation);
       }
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        const detail = err.detail;
-        if (detail && typeof detail === "object" && !Array.isArray(detail) && "code" in detail) {
-          const violation = detail as ViolationDetail;
-          throw new ApiError(violation.message || violation.title, violation);
-        }
-        const message = typeof detail === "string"
-          ? detail
-          : Array.isArray(detail)
-            ? detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join(", ")
-            : `API error ${res.status}: ${path}`;
-        throw new Error(message || `API error ${res.status}: ${path}`);
-      }
-      if (res.status === 204) return {} as T;
-      return res.json();
-    })
-    .then((data) => {
-      const method = options.method || "GET";
-      const oversight = path.startsWith("/api/oversight");
-      if (method === "GET" && !fetchOptions.fresh && !oversight) {
-        responseCache.set(cacheKey, { expires: Date.now() + cacheTtl(path), data });
-      }
-      return data;
-    })
-    .catch((err) => {
-      clearTimeout(timeout);
-      if (err?.name === "AbortError") {
-        throw new Error(`Cannot reach API at ${API_URL}. Is the backend running?`);
-      }
-      throw err;
-    })
-    .finally(() => inflight.delete(cacheKey));
+      const message = typeof detail === "string"
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((d: { msg?: string }) => d.msg).filter(Boolean).join(", ")
+          : FRIENDLY_FAILURE;
+      throw new Error(message || FRIENDLY_FAILURE);
+    }
+    if (res.status === 204) return {} as T;
+    const data = await res.json();
+    if (method === "GET" && !fetchOptions.fresh && !oversight) {
+      responseCache.set(cacheKey, { expires: Date.now() + cacheTtl(path), data });
+    }
+    return data;
+  })().finally(() => inflight.delete(cacheKey));
 
   if (cacheable) inflight.set(cacheKey, request);
   return request as Promise<T>;
@@ -270,7 +286,8 @@ export const api = {
     }>(
       "/api/auth/login",
       { method: "POST", body: JSON.stringify({ email, password }) },
-      false
+      false,
+      { idempotent: true }
     ),
   changePassword: async (current_password: string, new_password: string) => {
     const result = await post<{ status: string; access_token: string }>("/api/auth/change-password", {
@@ -396,6 +413,21 @@ export const api = {
   employeeAttendance: () => fetchJson<any[]>("/api/employee/attendance"),
   checkIn: () => post<any>("/api/employee/attendance/check-in"),
   checkOut: () => post<any>("/api/employee/attendance/check-out"),
+  weeklySchedule: () => fetchJson<any>("/api/employee/weekly-schedule"),
+  submitWeeklySchedule: (data: Record<string, unknown>) => post<any>("/api/employee/weekly-schedule", data),
+  withdrawWeeklySchedule: (id: number) => post<any>(`/api/employee/weekly-schedule/${id}/withdraw`),
+  readWeeklySchedule: (employeeId: number) => fetchJson<any>(`/api/employee/weekly-schedule/read/${employeeId}`),
+  weeklyQueue: () => fetchJson<any>("/api/hrm/weekly-schedules"),
+  missingSchedules: () => fetchJson<any>("/api/hrm/weekly-schedules/missing"),
+  remindSchedules: () => post<any>("/api/hrm/weekly-schedules/remind"),
+  schedulePreview: () => fetchJson<any>("/api/hrm/weekly-schedules/default-preview"),
+  createDefaultSchedules: () => post<any>("/api/hrm/weekly-schedules/default-create", { confirm: true }),
+  approveWeeklySchedule: (id: number) => post<any>(`/api/hrm/weekly-schedules/${id}/approve`),
+  rejectWeeklySchedule: (id: number, note: string) => post<any>(`/api/hrm/weekly-schedules/${id}/reject`, { note }),
+  bulkApproveSchedules: (schedule_ids: number[]) => post<any>("/api/hrm/weekly-schedules/bulk-approve", { schedule_ids, confirm: true }),
+  holidays: () => fetchJson<any[]>("/api/hrm/holidays"),
+  saveHoliday: (data: { date: string; name: string }) => post<any>("/api/hrm/holidays", data),
+  attendanceExportUrl: () => `${API_URL}/api/hrm/attendance/export.csv`,
   getSchedule: (week_start: string) => fetchJson<any[]>(`/api/employee/schedule?week_start=${week_start}`),
   submitSchedule: (data: Record<string, unknown>) => post<any>("/api/employee/schedule/submit", data),
   requestScheduleChange: (data: Record<string, unknown>) => post<any>("/api/employee/schedule/change-request", data),
@@ -406,12 +438,42 @@ export const api = {
   notificationUnreadCount: () => fetchJson<{ count: number }>("/api/notifications/unread-count?days=3"),
   markNotificationRead: (id: number) => post<any>(`/api/notifications/${id}/read`),
   markAllNotificationsRead: () => post<{ updated: number }>("/api/notifications/read-all", {}),
+  pushPublicKey: () => fetchJson<{ public_key: string }>("/api/push/public-key"),
+  pushInstallPolicy: () => fetchJson<{ require_home_screen: boolean }>("/api/push/install-policy", {}, false),
+  pushSubscriptions: () => fetchJson<Array<{ id: number; device_label: string | null; platform: string | null; last_used_at: string | null; endpoint: string }>>("/api/push/subscriptions", {}, true, { fresh: true }),
+  pushSubscribe: (data: { endpoint: string; keys: { p256dh: string; auth: string }; device_label?: string; platform?: string }) => post<{ status: string }>("/api/push/subscribe", data),
+  pushUnsubscribe: (endpoint: string) => post<{ status: string }>("/api/push/unsubscribe", { endpoint }),
+  pushTest: (endpoint: string) => post<{ status: string }>("/api/push/test", { endpoint }),
   markAllChatRead: () => post<{ updated: number }>("/api/chat/read-all", {}),
   teamSummary: () => fetchJson<any>("/api/team/me", {}, true, { fresh: true }),
   teamPerson: (employeeId: number) => fetchJson<any>(`/api/team/people/${employeeId}`, {}, true, { fresh: true }),
   teamTasks: (employeeId: number) => fetchJson<any[]>(`/api/team/reports/${employeeId}/tasks`, {}, true, { fresh: true }),
   assignTeamTask: (employeeId: number, data: Record<string, unknown>) =>
     post<any>(`/api/team/reports/${employeeId}/tasks`, { ...data, assigned_employee_id: employeeId }),
+  assignTeamTaskWithInstructions: async (employeeId: number, title: string, dueDate: string, files: File[]) => {
+    const body = new FormData();
+    body.append("title", title);
+    if (dueDate) body.append("due_date", dueDate);
+    files.forEach((file) => body.append("files", file));
+    const response = await resilientFetch(`/api/team/reports/${employeeId}/tasks/with-instructions`, { method: "POST", body }, true, false);
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(typeof err.detail === "string" ? err.detail : "The task and its instruction files were not saved");
+    }
+    return response.json();
+  },
+  uploadInstructions: async (taskId: number, files: File[]) => {
+    const body = new FormData();
+    files.forEach((file) => body.append("files", file));
+    const response = await resilientFetch(`/api/team/tasks/${taskId}/instructions`, { method: "POST", body }, true, false);
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(typeof err.detail === "string" ? err.detail : "Those instruction files could not be saved");
+    }
+    return response.json();
+  },
+  removeInstruction: (taskId: number, documentId: number) =>
+    fetchJson<any>(`/api/team/tasks/${taskId}/instructions/${documentId}`, { method: "DELETE" }),
   reviewTeamTask: (taskId: number, data: Record<string, unknown>) => post<any>(`/api/team/tasks/${taskId}/reviews`, data),
   reviewTeamMember: (employeeId: number, data: Record<string, unknown>) =>
     post<any>(`/api/team/reports/${employeeId}/evaluations`, data),
