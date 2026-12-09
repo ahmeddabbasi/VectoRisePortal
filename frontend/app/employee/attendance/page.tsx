@@ -1,6 +1,8 @@
 "use client";
 
+import { AttendanceEvaluation } from "@/components/AttendanceEvaluation";
 import { DataTable } from "@/components/DataTable";
+import { useAuth } from "@/contexts/AuthContext";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
@@ -9,6 +11,7 @@ import { useCachedQuery } from "@/lib/useApiQuery";
 import { formatPktTime } from "@/lib/time";
 
 export default function EmployeeAttendancePage() {
+  const { user } = useAuth();
   const { data: records, loading } = useCachedQuery(
     "/api/employee/attendance",
     () => api.employeeAttendance(),
@@ -21,6 +24,13 @@ export default function EmployeeAttendancePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Employee" title="Attendance & Timesheet" description="Your check-in history and working sessions." />
+      <AttendanceEvaluation />
+      {user?.leads_team ? (
+        <section className="space-y-3">
+          <h2 className="font-display text-lg">Team attendance</h2>
+          <AttendanceEvaluation team />
+        </section>
+      ) : null}
       <DataTable minWidth="32rem">
           <thead className="table-head">
             <tr>

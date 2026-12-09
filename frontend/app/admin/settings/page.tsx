@@ -37,6 +37,17 @@ const SETTING_LABELS: Record<string, string> = {
   open_checkin_policy: "Open check-in at day end",
   eod_cutoff_time: "End-of-day job time (PKT)",
   ios_require_home_screen: "Require the iPhone Home Screen app before the portal can be used (true or false). Leave false.",
+  project_reminder_offsets: "Project reminder offsets, in minutes before the due time",
+  project_overdue_daily: "Daily reminder after a project is overdue (true or false)",
+  project_overdue_cap: "Maximum daily overdue reminders for one due date",
+  project_remind_owner: "Remind the project owner (true or false)",
+  project_remind_members: "Remind assigned project members (true or false)",
+  project_remind_lead: "Remind the team lead (true or false)",
+  document_max_mb: "Maximum task document size in MB",
+  document_max_per_kind: "Maximum files of each kind on one task",
+  idle_threshold_minutes: "Minutes without input before idle time starts",
+  idle_signal_gap_seconds: "Seconds without a heartbeat before the state is no signal",
+  manual_break_minutes: "Manual break allowance per day, in minutes",
 };
 
 export default function AdminWorkforceSettingsPage() {
@@ -72,7 +83,18 @@ export default function AdminWorkforceSettingsPage() {
             <input className="input" value={value} onChange={(e) => setSettings({ ...settings, [key]: e.target.value })} />
           </div>
         ))}
-        <button type="button" className="btn-primary" onClick={save}>Save Settings</button>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn-primary" onClick={save}>Save Settings</button>
+          <button type="button" className="btn-secondary" onClick={async () => {
+            setMessage(null);
+            try {
+              const result = await api.testProjectEmail();
+              setMessage(result.status === "ok" ? "Test email sent." : `Test email ${result.status}.`);
+            } catch (err: any) {
+              setMessage(err.message);
+            }
+          }}>Send test email</button>
+        </div>
       </div>
     </div>
   );

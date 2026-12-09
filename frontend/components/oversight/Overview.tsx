@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PageHeader } from "@/components/PageHeader";
 import { DataTable } from "@/components/DataTable";
 import { downloadCsv, api } from "@/lib/api";
@@ -81,7 +81,7 @@ export function Overview({ base }: { base: string }) {
 
   return (
     <div className="space-y-8">
-      <PageHeader eyebrow="Oversight" title="Team oversight" description="What team leads and their people are doing. Dates use UTC." action={
+      <PageHeader eyebrow="Oversight" title="Team oversight" description="What team leads and their people are doing." action={
         <button type="button" className="btn-secondary" onClick={() => downloadCsv(`/api/oversight/export/teams.csv${queryString({ search, sort, direction, date_from: dateFrom, date_to: dateTo, focus })}`, "teams.csv")}>Export CSV</button>
       } />
       {loading && !summary ? <PageSkeleton /> : null}
@@ -161,42 +161,48 @@ function Unassigned({ people, base }: { people: any[]; base: string }) {
   );
 }
 
+function weekLabel(value: string) {
+  const parts = String(value).split("-");
+  const week = String(Number(parts[parts.length - 1] || value));
+  return parts.length > 1 ? `${parts[0]} W${week}` : `W${week}`;
+}
+
 function Trends({ trends }: { trends: any }) {
   const weeks = trends?.weeks || [];
+  const rows = weeks.map((week: any) => ({
+    label: weekLabel(week.week),
+    created: week.created,
+    completed: week.completed,
+    overdue: week.overdue,
+    on_time: week.on_time_rate == null ? null : Math.round(week.on_time_rate * 100),
+  }));
+  const created = rows.reduce((sum: number, row: any) => sum + row.created, 0);
+  const completed = rows.reduce((sum: number, row: any) => sum + row.completed, 0);
+  const overdue = rows.reduce((sum: number, row: any) => sum + row.overdue, 0);
   return (
-    <div className="card space-y-4 p-6">
-      <h2 className="font-display text-lg">Trends</h2>
-      {!weeks.length ? <EmptyNote>No tasks in this date range.</EmptyNote> : (
+    <section className="card min-w-0 space-y-3 p-4 sm:p-6">
+      <h2 className="font-display text-lg">Weekly task activity</h2>
+      {!rows.length ? <EmptyNote>No tasks in this date range.</EmptyNote> : (
         <>
-          <p className="text-sm text-muted-foreground">{weeks.map((week: any) => `${week.week}: ${week.created} created, ${week.completed} completed, on-time ${percent(week.on_time_rate)}, overdue ${week.overdue}`).join(". ")}</p>
-          <div className="h-64">
+          <p className="text-sm text-muted-foreground">{created} created, {completed} completed, {overdue} overdue across {rows.length} week{rows.length === 1 ? "" : "s"}. Bars are task counts. The line is the on-time percentage.</p>
+          <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={weeks}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="week" label={{ value: "Week", position: "insideBottom", offset: -2 }} />
-                <YAxis allowDecimals={false} label={{ value: "Tasks", angle: -90, position: "insideLeft" }} />
-                <Tooltip />
+              <ComposedChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 8 }}>
+                <CartesianGrid stroke="#e6eef5" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#536788" }} interval="preserveStartEnd" />
+                <YAxis yAxisId="tasks" allowDecimals={false} width={36} tick={{ fontSize: 11, fill: "#536788" }} />
+                <YAxis yAxisId="rate" orientation="right" domain={[0, 100]} unit="%" width={42} tick={{ fontSize: 11, fill: "#536788" }} />
+                <Tooltip formatter={(value: number | string, name: string) => [name === "On time" ? `${value}%` : value, name]} />
                 <Legend />
-                <Line dataKey="created" name="Created" stroke="#1f6f5b" />
-                <Line dataKey="completed" name="Completed" stroke="#355c7d" />
-                <Line dataKey="overdue" name="Overdue" stroke="#9b3a3a" />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={weeks.map((week: any) => ({ ...week, on_time: week.on_time_rate == null ? null : Math.round(week.on_time_rate * 1000) / 10 }))}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="week" label={{ value: "Week", position: "insideBottom", offset: -2 }} />
-                <YAxis unit="%" label={{ value: "On-time %", angle: -90, position: "insideLeft" }} />
-                <Tooltip />
-                <Legend />
-                <Line dataKey="on_time" name="On-time rate" stroke="#355c7d" connectNulls={false} />
-              </LineChart>
+                <Bar yAxisId="tasks" dataKey="created" name="Created" fill="#0f7ef5" radius={[3, 3, 0, 0]} />
+                <Bar yAxisId="tasks" dataKey="completed" name="Completed" fill="#0f1c2e" radius={[3, 3, 0, 0]} />
+                <Bar yAxisId="tasks" dataKey="overdue" name="Overdue" fill="#d64545" radius={[3, 3, 0, 0]} />
+                <Line yAxisId="rate" type="monotone" dataKey="on_time" name="On time" stroke="#0f7ef5" strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
+              </ComposedChart>
             </ResponsiveContainer>
           </div>
         </>
       )}
-    </div>
+    </section>
   );
 }

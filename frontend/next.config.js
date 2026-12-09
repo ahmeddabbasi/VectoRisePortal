@@ -1,6 +1,11 @@
+const path = require("path");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  turbopack: {
+    root: path.join(__dirname),
+  },
   devIndicators: false,
   compiler: {
     removeConsole: process.env.NODE_ENV === "production",
@@ -14,13 +19,17 @@ const nextConfig = {
   },
   async redirects() {
     return [
-      { source: "/leads", destination: "/admin/sales/leads", permanent: false },
-      { source: "/leads/:id", destination: "/admin/sales/leads/:id", permanent: false },
-      { source: "/pipeline", destination: "/admin/sales/pipeline", permanent: false },
-      { source: "/activity", destination: "/admin/sales/activity", permanent: false },
-      { source: "/analytics", destination: "/admin/sales/analytics", permanent: false },
-      { source: "/settings", destination: "/admin/sales/settings", permanent: false },
+      { source: "/leads", destination: "/admin/dashboard", permanent: false },
+      { source: "/leads/:id", destination: "/admin/dashboard", permanent: false },
+      { source: "/pipeline", destination: "/admin/dashboard", permanent: false },
+      { source: "/activity", destination: "/admin/dashboard", permanent: false },
+      { source: "/analytics", destination: "/admin/dashboard", permanent: false },
+      { source: "/settings", destination: "/admin/settings", permanent: false },
       { source: "/employees", destination: "/admin/employees", permanent: false },
+      { source: "/admin/sales", destination: "/admin/dashboard", permanent: false },
+      { source: "/admin/sales/:path*", destination: "/admin/dashboard", permanent: false },
+      { source: "/employee/sales", destination: "/employee/dashboard", permanent: false },
+      { source: "/employee/sales/:path*", destination: "/employee/dashboard", permanent: false },
     ];
   },
   async headers() {

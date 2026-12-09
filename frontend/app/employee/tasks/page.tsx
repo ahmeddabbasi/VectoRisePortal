@@ -369,7 +369,7 @@ export default function EmployeeTasksPage() {
 
             </div>
 
-            <TaskDocuments taskId={task.id} canUpload />
+            <TaskDocuments taskId={task.id} uploadKinds={["submission"]} />
 
           </div>
 

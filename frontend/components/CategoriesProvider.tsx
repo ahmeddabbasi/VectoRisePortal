@@ -1,8 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useState } from "react";
-import { getToken } from "@/lib/auth";
-import { api } from "@/lib/api";
+import { createContext, useContext } from "react";
 
 const CategoriesContext = createContext<string[]>([]);
 
@@ -11,14 +9,5 @@ export function useCategories() {
 }
 
 export function CategoriesProvider({ children }: { children: React.ReactNode }) {
-  const [categories, setCategories] = useState<string[]>(
-    () => api.getCached<{ categories: string[] }>(api.paths.categories())?.categories ?? []
-  );
-
-  useEffect(() => {
-    if (!getToken()) return;
-    api.categories().then((r) => setCategories(r.categories)).catch(() => {});
-  }, []);
-
-  return <CategoriesContext.Provider value={categories}>{children}</CategoriesContext.Provider>;
+  return <CategoriesContext.Provider value={[]}>{children}</CategoriesContext.Provider>;
 }

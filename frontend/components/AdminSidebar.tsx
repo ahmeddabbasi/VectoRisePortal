@@ -8,7 +8,7 @@ import Link from "next/link";
 
 import { usePathname, useRouter } from "next/navigation";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { BrandMark } from "@/components/BrandMark";
 
@@ -23,6 +23,7 @@ import { usePortalStatus } from "@/contexts/PortalStatusContext";
 
 import { cn } from "@/lib/cn";
 
+import { compileRoute } from "@/components/RouteWarmup";
 import { api } from "@/lib/api";
 
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
@@ -41,13 +42,19 @@ const workforceLinks = [
 
   { href: "/admin/schedules", label: "Schedules", index: "04" },
 
+  { href: "/admin/schedule-review", label: "Schedule review", index: "04b" },
+
   { href: "/admin/tasks", label: "Tasks", index: "05" },
+
+  { href: "/admin/projects", label: "Projects", index: "05a" },
 
   { href: "/admin/oversight", label: "Team oversight", index: "05b" },
 
   { href: "/admin/exceptions", label: "Exceptions", index: "06" },
 
   { href: "/admin/reports", label: "Reports", index: "07" },
+
+  { href: "/admin/performance", label: "Performance", index: "07b" },
 
   { href: "/admin/evaluations", label: "Evaluations", index: "08" },
 
@@ -61,23 +68,6 @@ const workforceLinks = [
 
 ];
 
-
-
-const salesLinks = [
-
-  { href: "/admin/sales", label: "Sales Dashboard", index: "S1" },
-
-  { href: "/admin/sales/leads", label: "Leads", index: "S2" },
-
-  { href: "/admin/sales/pipeline", label: "Pipeline", index: "S3" },
-
-  { href: "/admin/sales/activity", label: "Activity", index: "S4" },
-
-  { href: "/admin/sales/analytics", label: "Analytics", index: "S5" },
-
-  { href: "/admin/sales/settings", label: "Sync Settings", index: "S6" },
-
-];
 
 
 
@@ -120,9 +110,7 @@ function NavSection({
 
       {links.map((link) => {
 
-        const active = link.href === "/admin/sales"
-          ? pathname === link.href
-          : pathname === link.href || (link.href !== "/admin/dashboard" && pathname.startsWith(link.href));
+        const active = pathname === link.href || (link.href !== "/admin/dashboard" && pathname.startsWith(link.href));
 
         return (
 
@@ -131,9 +119,8 @@ function NavSection({
             key={link.href}
 
             href={link.href}
-
+            prefetch={false}
             onClick={onNavigate}
-
             onMouseEnter={() => prefetch(link.href)}
             onFocus={() => prefetch(link.href)}
 
@@ -204,12 +191,15 @@ export function AdminSidebar() {
 
 
 
+  const hoverTimer = useRef<number | null>(null);
+
   const prefetch = (href: string) => {
-
-    router.prefetch(href);
-
-    api.prefetchRoute(href);
-
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      router.prefetch(href);
+      void compileRoute(href);
+      api.prefetchRoute(href);
+    }, 200);
   };
 
 
@@ -270,8 +260,6 @@ export function AdminSidebar() {
 
             <NavSection title="Workforce" links={workforceLinks} pathname={pathname} prefetch={prefetch} onNavigate={closeMenu} mobile />
 
-            <NavSection title="Sales" links={salesLinks} pathname={pathname} prefetch={prefetch} onNavigate={closeMenu} mobile />
-
             <button
 
               type="button"
@@ -309,8 +297,6 @@ export function AdminSidebar() {
         <nav className="scrollbar-hidden min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4">
 
           <NavSection title="Workforce" links={workforceLinks} pathname={pathname} prefetch={prefetch} />
-
-          <NavSection title="Sales" links={salesLinks} pathname={pathname} prefetch={prefetch} />
 
         </nav>
 

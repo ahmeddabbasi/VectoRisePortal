@@ -8,7 +8,7 @@ import Link from "next/link";
 
 import { usePathname, useRouter } from "next/navigation";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { BrandMark } from "@/components/BrandMark";
 
@@ -22,6 +22,7 @@ import { useAuth } from "@/contexts/AuthContext";
 
 import { cn } from "@/lib/cn";
 
+import { compileRoute } from "@/components/RouteWarmup";
 import { api } from "@/lib/api";
 
 import { useBodyScrollLock } from "@/lib/useBodyScrollLock";
@@ -36,7 +37,11 @@ const links = [
 
   { href: "/employee/schedule", label: "Schedule", index: "03" },
 
+  { href: "/employee/schedule-review", label: "Team schedules", index: "03b" },
+
   { href: "/employee/tasks", label: "Tasks", index: "04" },
+
+  { href: "/employee/projects", label: "Projects", index: "04b" },
 
   { href: "/employee/team", label: "My team", index: "T1" },
 
@@ -51,17 +56,8 @@ const links = [
 ];
 
 function navLinks(user: { sales_access?: boolean; can_review_tasks?: boolean; leads_team?: boolean } | null) {
-  const items = links.filter((link) => link.href !== "/employee/oversight" || user?.leads_team);
+  const items = links.filter((link) => (link.href !== "/employee/oversight" && link.href !== "/employee/schedule-review") || user?.leads_team);
   if (user?.can_review_tasks) items.push({ href: "/employee/reviews", label: "Reviews", index: "08" });
-  if (user?.sales_access) {
-    items.push(
-      { href: "/employee/sales", label: "Sales", index: "S1" },
-      { href: "/employee/sales/leads", label: "Leads", index: "S2" },
-      { href: "/employee/sales/pipeline", label: "Pipeline", index: "S3" },
-      { href: "/employee/sales/activity", label: "Activity", index: "S4" },
-      { href: "/employee/sales/analytics", label: "Analytics", index: "S5" },
-    );
-  }
   return items;
 }
 
@@ -91,12 +87,15 @@ export function EmployeeSidebar() {
 
 
 
+  const hoverTimer = useRef<number | null>(null);
+
   const prefetch = (href: string) => {
-
-    router.prefetch(href);
-
-    api.prefetchRoute(href);
-
+    if (hoverTimer.current) window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      router.prefetch(href);
+      void compileRoute(href);
+      api.prefetchRoute(href);
+    }, 200);
   };
 
 
@@ -162,9 +161,8 @@ export function EmployeeSidebar() {
                 key={link.href}
 
                 href={link.href}
-
+                prefetch={false}
                 onClick={closeMenu}
-
                 onMouseEnter={() => prefetch(link.href)}
 
                 className="flex min-h-11 items-center justify-between rounded-xl px-3 py-2.5 text-base font-display text-white/90 hover:bg-white/5"
@@ -217,9 +215,7 @@ export function EmployeeSidebar() {
 
           {navLinks(user).map((link) => {
 
-            const active = link.href === "/employee/sales"
-              ? pathname === link.href
-              : pathname === link.href || pathname.startsWith(`${link.href}/`);
+            const active = pathname === link.href || pathname.startsWith(`${link.href}/`);
 
             return (
 
@@ -228,7 +224,7 @@ export function EmployeeSidebar() {
                 key={link.href}
 
                 href={link.href}
-
+                prefetch={false}
                 onMouseEnter={() => prefetch(link.href)}
 
                 className={cn(

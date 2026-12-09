@@ -1,9 +1,10 @@
 import { AuthGuard } from "@/components/AuthGuard";
 import { PortalHeaderActions } from "@/components/PortalHeaderActions";
-import { EMPLOYEE_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
 import { EmployeeSidebar } from "@/components/EmployeeSidebar";
 import { PortalBannerStack } from "@/components/PortalBannerStack";
+import { PresenceTracker } from "@/components/PresenceTracker";
 import { PushSurfaces } from "@/components/PushSurfaces";
+import { EMPLOYEE_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
 export default function EmployeeLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard role="employee">
@@ -15,6 +16,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
             <PortalHeaderActions chatHref="/employee/chat" notificationsHref="/employee/notifications" />
           </div>
           <PortalBannerStack profile />
+          <PresenceTracker />
           <PushSurfaces />
           <div className="pointer-events-none absolute inset-0 grid-lines opacity-30" />
           <main className="safe-bottom relative flex-1 overflow-x-hidden px-4 py-6 sm:px-5 sm:py-8 md:px-10 md:py-10 lg:px-12">{children}</main>

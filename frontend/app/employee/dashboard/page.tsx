@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { KpiSkeleton } from "@/components/InlineSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RuleViolationAlert } from "@/components/RuleViolationAlert";
+import { WorkClock } from "@/components/WorkClock";
 import { api } from "@/lib/api";
 import { getApiError, type ViolationDetail } from "@/lib/violations";
 import { useApiQuery } from "@/lib/useApiQuery";
@@ -98,19 +99,27 @@ export default function EmployeeDashboardPage() {
             </div>
             {data.scheduled_label ? <p className="mt-2 text-sm text-muted-foreground">{data.scheduled_label} PKT</p> : null}
             {data.hours_label ? <p className="mt-1 text-sm">{data.hours_label}</p> : null}
+            {data.checkout_block ? <p className="mt-2 text-sm text-red-700">{data.checkout_block.message}</p> : null}
           </div>
           <div className="flex gap-3">
             {data.schedule_state && data.schedule_state.can_check_in === false ? (
               <Link href="/employee/schedule" className="btn-primary">{data.schedule_state.state === "rejected" ? "Edit schedule" : "Set schedule"}</Link>
             ) : null}
-            {data.schedule_state?.can_check_in !== false && !data.is_checked_in && !attendance.check_out_at ? (
+            {data.schedule_state?.can_check_in !== false && !data.checkout_block && !data.is_checked_in && !attendance.check_out_at ? (
               <button className="btn-primary" onClick={handleCheckIn} disabled={loading}>Check In</button>
             ) : null}
             {data.is_checked_in ? (
               <button className="btn-secondary" onClick={handleCheckOut} disabled={loading}>Check Out</button>
             ) : null}
+            {data.is_checked_in && data.presence?.status !== "on_break" ? (
+              <button className="btn-secondary" onClick={() => api.presenceBreak("start").then(() => api.employeeDashboard().then(setData))} disabled={loading}>Start break</button>
+            ) : null}
+            {data.is_checked_in && data.presence?.status === "on_break" ? (
+              <button className="btn-secondary" onClick={() => api.presenceBreak("end").then(() => api.employeeDashboard().then(setData))} disabled={loading}>End break</button>
+            ) : null}
           </div>
         </div>
+        {data.is_checked_in || attendance.check_out_at ? <WorkClock presence={data.presence} /> : null}
       </div> : null}
 
       {data ? <KpiGrid

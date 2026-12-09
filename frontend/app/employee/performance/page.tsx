@@ -1,12 +1,15 @@
 "use client";
 
+import { useAuth } from "@/contexts/AuthContext";
 import { KpiGrid } from "@/components/KpiGrid";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
-import { api } from "@/lib/api";
+import { api, downloadCsv } from "@/lib/api";
+import { pktDateISO } from "@/lib/time";
 import { useCachedQuery } from "@/lib/useApiQuery";
 
 export default function EmployeePerformancePage() {
+  const { user } = useAuth();
   const { data, loading } = useCachedQuery("/api/employee/performance", () => api.employeePerformance());
 
   if (!data && loading) return <PageSkeleton />;
@@ -17,6 +20,11 @@ export default function EmployeePerformancePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Employee" title="Performance Analytics" description="Objective metrics based on attendance, tasks, and schedule compliance." />
+      {user?.employee_id ? (
+        <button type="button" className="btn-secondary" onClick={() => downloadCsv(api.weeklyReportPath({ employee_id: String(user.employee_id), week: pktDateISO() }), "weekly-report.pdf")}>
+          Download this week's PDF
+        </button>
+      ) : null}
       <KpiGrid items={[
         { label: "Attendance Score", value: `${data.attendance_score ?? 0}%` },
         { label: "Task Score", value: `${data.task_score ?? 0}%` },

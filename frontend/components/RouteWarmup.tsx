@@ -1,8 +1,7 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { api } from "@/lib/api";
 
 export const ADMIN_ROUTES = [
   "/admin/dashboard",
@@ -10,68 +9,71 @@ export const ADMIN_ROUTES = [
   "/admin/departments",
   "/admin/attendance",
   "/admin/schedules",
+  "/admin/schedule-review",
   "/admin/tasks",
+  "/admin/projects",
+  "/admin/oversight",
   "/admin/exceptions",
   "/admin/reports",
+  "/admin/performance",
   "/admin/evaluations",
   "/admin/announcements",
   "/admin/settings",
   "/admin/audit",
+  "/admin/errors",
   "/admin/notifications",
   "/admin/chat",
-  "/admin/sales",
-  "/admin/sales/leads",
-  "/admin/sales/pipeline",
-  "/admin/sales/activity",
-  "/admin/sales/analytics",
-  "/admin/sales/settings",
 ];
 
 export const EMPLOYEE_ROUTES = [
   "/employee/dashboard",
   "/employee/attendance",
   "/employee/schedule",
+  "/employee/schedule-review",
   "/employee/tasks",
+  "/employee/projects",
+  "/employee/team",
+  "/employee/oversight",
   "/employee/performance",
   "/employee/exceptions",
-  "/employee/notifications",
   "/employee/profile",
+  "/employee/notifications",
   "/employee/chat",
 ];
 
-function warmRoute(router: ReturnType<typeof useRouter>, route: string) {
-  router.prefetch(route);
-  api.prefetchRoute(route);
+const started = new Set<string>();
+
+/** The dev server ignores router.prefetch, so a real request is what compiles a page before it is opened. */
+export function compileRoute(route: string) {
+  if (started.has(route)) return Promise.resolve();
+  started.add(route);
+  return fetch(route, { credentials: "same-origin" }).catch(() => undefined);
 }
 
-/** Prefetch current route immediately; stagger JS + API for sidebar routes in background. */
+/** Compile sidebar pages one at a time. A new click stops the queue so it is not stuck behind every other page. */
 export function RouteWarmup({ routes }: { routes: string[] }) {
-  const router = useRouter();
   const pathname = usePathname();
   const warmed = useRef(new Set<string>());
 
   useEffect(() => {
-    warmRoute(router, pathname);
+    let cancelled = false;
     warmed.current.add(pathname);
-  }, [pathname, router]);
-
-  useEffect(() => {
-    const pending = routes.filter((r) => r !== pathname && !warmed.current.has(r));
+    const pending = routes.filter((route) => !warmed.current.has(route));
     if (!pending.length) return;
 
-    let index = 0;
-    let timer: number;
-    const step = () => {
-      const route = pending[index];
-      if (!route) return;
-      warmed.current.add(route);
-      warmRoute(router, route);
-      index += 1;
-      if (index < pending.length) timer = window.setTimeout(step, 600);
+    (async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 400));
+      for (const route of pending) {
+        if (cancelled || document.hidden) return;
+        warmed.current.add(route);
+        await compileRoute(route);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
     };
-    timer = window.setTimeout(step, 1500);
-    return () => window.clearTimeout(timer);
-  }, [routes, pathname, router]);
+  }, [pathname, routes]);
 
   return null;
 }

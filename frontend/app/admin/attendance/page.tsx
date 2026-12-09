@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AttendanceEvaluation } from "@/components/AttendanceEvaluation";
 import { KpiGrid } from "@/components/KpiGrid";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader } from "@/components/PageHeader";
@@ -43,6 +44,7 @@ export default function AdminAttendancePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Admin" title="Attendance Oversight" description="Monitor check-ins, correct records, and review daily attendance." />
+      <AttendanceEvaluation />
       {summary ? (
         <KpiGrid items={[
           { label: "Present", value: summary.present },

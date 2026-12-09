@@ -159,7 +159,7 @@ export default function MyTeamPage() {
               <StatusBadge status={task.status} />
             </div>
           </div>
-          <TaskDocuments taskId={task.id} canUpload={false} />
+          <TaskDocuments taskId={task.id} uploadKinds={["instruction"]} />
         </div>
       ))}
       {tasks.length > 0 ? (

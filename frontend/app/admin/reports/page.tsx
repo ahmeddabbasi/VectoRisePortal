@@ -1,5 +1,7 @@
 "use client";
-import { HrmAttendanceBarChart } from "@/components/charts-dynamic";
+import { useEffect, useState } from "react";
+import { AttendanceCharts } from "@/components/AttendanceCharts";
+import { pktDateISO } from "@/lib/time";
 import { DataTable } from "@/components/DataTable";
 import { KpiGrid } from "@/components/KpiGrid";
 import { PageHeader } from "@/components/PageHeader";
@@ -40,12 +42,7 @@ export default function AdminReportsPage() {
             { label: "Completed", value: reports.task_stats?.completed ?? 0 },
             { label: "Overdue", value: reports.task_stats?.overdue ?? 0 },
           ]} />
-          <div className="card p-6">
-            <h2 className="mb-4 font-display text-lg">Attendance Trend (7 days)</h2>
-            <div className="h-64">
-              <HrmAttendanceBarChart data={reports.attendance_trend || []} />
-            </div>
-          </div>
+          <ReportCharts />
           <div className="card p-6">
             <h2 className="mb-4 font-display text-lg">Performance Scores</h2>
             <div className="mb-4 flex flex-wrap gap-2">
@@ -76,4 +73,15 @@ export default function AdminReportsPage() {
       )}
     </div>
   );
+}
+
+function ReportCharts() {
+  const [days, setDays] = useState<any[] | null>(null);
+  useEffect(() => {
+    const end = pktDateISO();
+    const start = end.slice(0, 8) + "01";
+    api.attendanceCharts({ start, end }).then((result) => setDays(result.days || [])).catch(() => setDays([]));
+  }, []);
+  if (!days) return <div className="card h-64 animate-pulse" />;
+  return <AttendanceCharts days={days} />;
 }

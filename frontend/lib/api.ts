@@ -95,7 +95,7 @@ function notify(prefix: string) {
 
 const STATIC_PATHS = ["/api/admin/departments", "/api/categories"];
 const DASHBOARD_PATHS = ["/api/admin/dashboard", "/api/employee/dashboard"];
-const LIVE_PATHS = ["/api/leads", "/api/sync", "/api/team"];
+const LIVE_PATHS = ["/api/team"];
 
 function cacheTtl(path: string): number {
   if (LIVE_PATHS.some((p) => path.startsWith(p))) return 5_000;
@@ -112,9 +112,21 @@ type FetchOptions = {
 
 const wake = createSharedWake();
 const FRIENDLY_FAILURE = "We couldn't complete that just now. Please try again.";
+const AWAKE_MS = 120_000;
+let awakeUntil = 0;
+
+function markAwake() {
+  awakeUntil = Date.now() + AWAKE_MS;
+}
 
 export function wakeApi() {
-  return wake.start(() => resilientFetch("/health", { method: "GET" }, false, true));
+  if (Date.now() < awakeUntil) return Promise.resolve();
+  return wake.start(() =>
+    resilientFetch("/health", { method: "GET" }, false, true).then((res) => {
+      if (res.ok) markAwake();
+      return res;
+    }),
+  );
 }
 
 async function resilientFetch(path: string, options: RequestInit, auth: boolean, idempotent: boolean) {
@@ -150,7 +162,8 @@ const INVALIDATION_MAP: Record<string, string[]> = {
   "/api/admin/settings": ["/api/admin/settings"],
   "/api/admin/evaluations": ["/api/admin/evaluations", "/api/admin/performance"],
   "/api/admin/announcements": ["/api/admin/announcements", "/api/chat/announcements", "/api/notifications"],
-  "/api/hrm/attendance": ["/api/hrm/attendance", "/api/admin/dashboard", "/api/employee/dashboard", "/api/oversight"],
+  "/api/hrm/attendance": ["/api/hrm/attendance", "/api/admin/dashboard", "/api/employee/dashboard", "/api/oversight", "/api/attendance"],
+  "/api/projects": ["/api/projects"],
   "/api/hrm/exceptions": ["/api/hrm/exceptions", "/api/employee/exceptions"],
   "/api/hrm/schedules": ["/api/hrm/schedules", "/api/employee/schedule", "/api/hrm/weekly-schedules", "/api/employee/weekly-schedule"],
   "/api/hrm/weekly-schedules": [
@@ -241,6 +254,7 @@ async function fetchJson<T>(
             : FRIENDLY_FAILURE;
         throw new Error(message || FRIENDLY_FAILURE);
       }
+      if (res.ok) markAwake();
       if (res.status === 204) return {} as T;
       const data = await res.json();
       if (cacheable) {
@@ -385,6 +399,13 @@ export const api = {
   performanceScores: () => fetchJson<any[]>("/api/admin/performance/scores"),
   calculatePerformance: (employeeId: number) => post<any>(`/api/admin/performance/${employeeId}/calculate`),
 
+  attendanceEvaluation: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/evaluation${qs(params)}`),
+  attendanceEvaluationCsv: (params: Record<string, string | undefined>) => `/api/attendance/evaluation.csv${qs(params)}`,
+  projects: (missing = false) => fetchJson<any[]>(`/api/projects${missing ? "?missing_due=true" : ""}`),
+  createProject: (data: Record<string, unknown>) => post<any>("/api/projects", data),
+  updateProject: (id: number, data: Record<string, unknown>) => put<any>(`/api/projects/${id}`, data),
+  setProjectDueDates: (items: { id: number; due_at: string }[]) => post<any>("/api/projects/due-dates", { items }),
+  testProjectEmail: () => post<{ status: string }>("/api/projects/reminders/test-email", {}),
   hrmAttendance: () => fetchJson<any>("/api/hrm/attendance/summary"),
   hrmAttendanceList: (params: Record<string, string> = {}) =>
     fetchJson<any[]>(`/api/hrm/attendance${qs(params)}`),
@@ -407,6 +428,15 @@ export const api = {
   runDailyJobs: () => post<any>("/api/hrm/jobs/daily"),
 
   employeeDashboard: () => fetchJson<any>("/api/employee/dashboard"),
+  presenceHeartbeat: (body: { activity: boolean; visibility: string }) =>
+    fetchJson<any>("/api/employee/presence/heartbeat", { method: "POST", body: JSON.stringify(body) }),
+  presenceBreak: (action: "start" | "end") => post<any>(`/api/employee/presence/break/${action}`),
+  acknowledgePresence: () => post<any>("/api/employee/presence/acknowledge"),
+  attendanceCharts: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/charts${qs(params)}`),
+  scheduleBoard: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/schedule-board${qs(params)}`),
+  weekStats: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/week-stats${qs(params)}`),
+  weeklyReportPath: (params: Record<string, string | undefined>) => `/api/reports/weekly${qs(params)}`,
+  weeklyReportZipPath: (params: Record<string, string | undefined>) => `/api/reports/weekly.zip${qs(params)}`,
   employeeProfile: () => fetchJson<any>("/api/employee/profile"),
   updateProfile: (data: Record<string, unknown>) => put<any>("/api/employee/profile", data),
   uploadProfilePhoto: async (file: File) => {
@@ -429,7 +459,54 @@ export const api = {
     return res.json() as Promise<{ profile_photo_url: string }>;
   },
   employeeTasks: () => fetchJson<any[]>("/api/employee/tasks"),
-  taskDocuments: (taskId: number) => fetchJson<any[]>(`/api/employee/tasks/${taskId}/documents`),
+  taskDocuments: (taskId: number) => fetchJson<any[]>(`/api/team/tasks/${taskId}/documents`),
+  deleteTaskDocument: (taskId: number, documentId: number) => {
+    invalidateCache("/api/team");
+    return fetchJson<any>(`/api/team/tasks/${taskId}/documents/${documentId}`, { method: "DELETE" });
+  },
+  uploadTaskFile: (taskId: number, file: File, kind: "instruction" | "submission", onProgress?: (value: number) => void, admin = false) =>
+    new Promise<any>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const form = new FormData();
+      let url = `${API_URL}/api/employee/tasks/${taskId}/documents`;
+      if (kind === "instruction") {
+        url = `${API_URL}/api/team/tasks/${taskId}/instructions`;
+        form.append("files", file);
+      } else if (admin) {
+        url = `${API_URL}/api/hrm/tasks/${taskId}/documents`;
+        form.append("file", file);
+        form.append("kind", kind);
+      } else {
+        form.append("file", file);
+      }
+      xhr.open("POST", url);
+      const token = getToken();
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        if (xhr.status === 401) {
+          onUnauthorized?.();
+          reject(new Error("Session expired. Please sign in again."));
+          return;
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let detail = "Upload failed";
+          try {
+            const body = JSON.parse(xhr.responseText);
+            if (typeof body.detail === "string") detail = body.detail;
+          } catch {
+            detail = "Upload failed";
+          }
+          reject(new Error(detail));
+          return;
+        }
+        resolve(JSON.parse(xhr.responseText || "{}"));
+      };
+      xhr.onerror = () => reject(new Error("Upload failed"));
+      xhr.send(form);
+    }),
   uploadTaskDocument: async (taskId: number, file: File) => {
     const form = new FormData();
     form.append("file", file);
@@ -582,12 +659,6 @@ export const api = {
   targets: () => fetchJson<any[]>(paths.targets()),
   prefetchRoute(href: string) {
     const routes: Record<string, string[]> = {
-      "/admin/sales/leads": [paths.leads({}), paths.categories()],
-      "/admin/sales/settings": [paths.sources(), paths.syncStatus()],
-      "/admin/sales/pipeline": [paths.pipeline({})],
-      "/admin/sales/activity": [paths.activity({ period: DEFAULT_PERIOD })],
-      "/admin/sales/analytics": [paths.conversion({}), paths.summary({ period: DEFAULT_PERIOD })],
-      "/admin/sales": [paths.overview({ period: DEFAULT_PERIOD })],
       "/admin/dashboard": ["/api/admin/dashboard"],
       "/admin/employees": ["/api/admin/employees", "/api/admin/departments"],
       "/admin/departments": ["/api/admin/departments"],

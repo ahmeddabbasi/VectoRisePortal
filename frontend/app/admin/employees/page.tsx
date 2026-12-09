@@ -60,7 +60,7 @@ export default function AdminEmployeesPage() {
       password,
       job_title: String(submitted.get("job_title") ?? ""),
       department_id: Number(submitted.get("department_id")) || null,
-      sales_access: submitted.get("sales_access") === "on",
+      sales_access: false,
       can_review_tasks: submitted.get("can_review_tasks") === "on",
       role: "employee",
     };
@@ -117,7 +117,6 @@ export default function AdminEmployeesPage() {
       job_title: editing.job_title,
       status: editing.status,
       department_id: editing.department_id,
-      sales_access: Boolean(editing.sales_access),
       can_review_tasks: Boolean(editing.can_review_tasks),
     });
     setEditing(null);
@@ -141,9 +140,7 @@ export default function AdminEmployeesPage() {
         <input className="input" placeholder="Job title" name="job_title" value={form.job_title} onChange={(e) => { const value = e.target.value; setForm((current) => ({ ...current, job_title: value })); }} />
         <select className="input" name="department_id" value={form.department_id} onChange={(e) => {
           const departmentId = Number(e.target.value);
-          const department = departments.find((item) => item.id === departmentId);
-          const salesAccess = /sales/i.test(department?.name || "");
-          setForm((current) => ({ ...current, department_id: departmentId, sales_access: salesAccess }));
+          setForm((current) => ({ ...current, department_id: departmentId, sales_access: false }));
         }}>
           <option value={0}>No department</option>
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
@@ -190,7 +187,6 @@ export default function AdminEmployeesPage() {
           }}
           required
         />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="sales_access" checked={form.sales_access} onChange={(e) => { const checked = e.target.checked; setForm((current) => ({ ...current, sales_access: checked })); }} /> Can view sales data and leads</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="can_review_tasks" checked={form.can_review_tasks} onChange={(e) => { const checked = e.target.checked; setForm((current) => ({ ...current, can_review_tasks: checked })); }} /> Can review task documents</label>
         <button type="submit" className="btn-primary md:col-span-2" disabled={saving}>{saving ? "Adding..." : "Add Employee"}</button>
       </form>
@@ -214,7 +210,7 @@ export default function AdminEmployeesPage() {
                 <td className="px-4 py-3">{emp.email}</td>
                 <td className="px-4 py-3">{emp.department_name || "—"}</td>
                 <td className="px-4 py-3"><StatusBadge status={emp.status} /></td>
-                <td className="px-4 py-3 text-xs">{[emp.sales_access ? "Sales" : null, emp.can_review_tasks ? "Review" : null].filter(Boolean).join(", ") || "—"}</td>
+                <td className="px-4 py-3 text-xs">{emp.can_review_tasks ? "Review" : "—"}</td>
                 <td className="px-4 py-3">
                   <div className="flex gap-3">
                     <button type="button" className="tap-target text-xs text-brand" onClick={() => setEditing({ ...emp })}>Edit</button>
@@ -238,7 +234,6 @@ export default function AdminEmployeesPage() {
             <option value={0}>No department</option>
             {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
           </select>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(editing.sales_access)} onChange={(e) => setEditing({ ...editing, sales_access: e.target.checked })} /> Can view sales data and leads</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(editing.can_review_tasks)} onChange={(e) => setEditing({ ...editing, can_review_tasks: e.target.checked })} /> Can review task documents</label>
           <TeamAssignmentEditor employee={editing} employees={employees} />
           <div className="flex flex-wrap gap-2">

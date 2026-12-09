@@ -59,7 +59,7 @@ export function PortalStatusProvider({ children }: { children: React.ReactNode }
     refresh();
     const interval = window.setInterval(() => {
       if (!document.hidden) refresh();
-    }, 15000);
+    }, 45000);
     const onVisible = () => {
       if (!document.hidden) refresh();
     };

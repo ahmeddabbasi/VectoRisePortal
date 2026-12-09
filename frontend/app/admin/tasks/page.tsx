@@ -5,7 +5,7 @@ import { DataTable } from "@/components/DataTable";
 import { PageHeader } from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/InlineSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
-import { DocumentList } from "@/components/TaskDocuments";
+import { DocumentList, TaskDocuments } from "@/components/TaskDocuments";
 import { api } from "@/lib/api";
 import { getApiError } from "@/lib/violations";
 import { useApiQuery } from "@/lib/useApiQuery";
@@ -24,6 +24,8 @@ export default function AdminTasksPage() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [openTask, setOpenTask] = useState<number | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -64,9 +66,20 @@ export default function AdminTasksPage() {
     setBusy(true);
     setNotice(null);
     try {
-      await api.createTask({ ...form, due_date: form.due_date || null, auto_checklist: true });
+      const created = await api.createTask({ ...form, due_date: form.due_date || null, auto_checklist: true });
+      const attached = files;
+      const failed: string[] = [];
+      for (const file of attached) {
+        try {
+          await api.uploadTaskFile(created.id, file, "instruction");
+        } catch {
+          failed.push(file.name);
+        }
+      }
       setForm((current) => ({ ...current, title: "", description: "" }));
-      setNotice("Task assigned.");
+      setFiles([]);
+      if (created?.id) setOpenTask(created.id);
+      setNotice(failed.length ? `Task assigned. These files were not saved: ${failed.join(", ")}` : attached.length ? "Task assigned with documents." : "Task assigned.");
       await load();
     } catch (err) {
       setNotice(getApiError(err).message);
@@ -147,7 +160,19 @@ export default function AdminTasksPage() {
         </select>
         <input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
         <input className="input" type="number" placeholder="Est. minutes" value={form.estimated_minutes} onChange={(e) => setForm({ ...form, estimated_minutes: Number(e.target.value) })} />
-        {notice ? <p className={`text-sm md:col-span-2 ${notice === "Task assigned." ? "text-muted-foreground" : "text-red-600"}`}>{notice}</p> : null}
+        <label
+          className="block rounded-xl border border-dashed border-[#0f7ef5]/40 p-4 text-sm md:col-span-2"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault();
+            setFiles(Array.from(event.dataTransfer.files).slice(0, 5));
+          }}
+        >
+          Task documents (PDF, DOC, or DOCX, up to 5 files, 10 MB each). Drop them here or choose files.
+          <input className="mt-2 block w-full text-sm" type="file" multiple accept=".pdf,.doc,.docx,application/pdf,application/msword" onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, 5))} />
+          {files.length ? <span className="mt-2 block text-xs text-muted-foreground">{files.map((file) => file.name).join(", ")}</span> : null}
+        </label>
+        {notice ? <p className={`text-sm md:col-span-2 ${notice.startsWith("Task assigned") && !notice.includes("not saved") ? "text-muted-foreground" : "text-red-600"}`}>{notice}</p> : null}
         <button type="submit" className="btn-primary md:col-span-2" disabled={busy || !form.assigned_employee_id}>{busy ? "Assigning…" : "Assign Task"}</button>
       </form>
 
@@ -166,7 +191,7 @@ export default function AdminTasksPage() {
           <tbody>
             {tasks.map((t) => (
               <tr key={t.id} className="table-row">
-                <td className="px-4 py-3">{t.title}</td>
+                <td className="px-4 py-3"><button type="button" className="text-left font-medium text-brand" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>{t.title}</button></td>
                 <td className="px-4 py-3">{empMap[t.assigned_employee_id] || `#${t.assigned_employee_id}`}</td>
                 <td className="px-4 py-3">{t.priority}</td>
                 <td className="px-4 py-3">{t.due_date || "—"}</td>
@@ -177,8 +202,9 @@ export default function AdminTasksPage() {
           </tbody>
       </DataTable>
       <section className="card space-y-4 p-6">
+        {openTask ? <TaskDocuments taskId={openTask} uploadKinds={["instruction", "submission"]} /> : null}
         <h2 className="font-display text-lg">Documents submitted for review</h2>
-        <p className="text-sm text-muted-foreground">Download saves the file to this device. Each file is removed from the database 4 days after it is uploaded.</p>
+        <p className="text-sm text-muted-foreground">Download saves the file to this device. Files stay in the database.</p>
         <DocumentList rows={documents} />
       </section>
     </div>
