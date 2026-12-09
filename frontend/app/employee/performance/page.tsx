@@ -121,6 +121,7 @@ function ScoreBreakdown({ raw }: { raw: unknown }) {
       label: SCORE_LABELS[key],
       score: Number(scores[key]?.score ?? 0),
       weight: Number(weights[key] ?? 0),
+      unrecorded: Boolean(scores[key]?.detail?.unrecorded),
     }));
   if (!rows.length) return null;
   return (
@@ -131,7 +132,7 @@ function ScoreBreakdown({ raw }: { raw: unknown }) {
         {rows.map((row) => (
           <li key={row.label} className="flex items-center justify-between gap-4 py-3 text-sm">
             <span>{row.label}</span>
-            <span className="text-right text-muted-foreground">{row.score}% · weight {row.weight}%</span>
+            <span className="text-right text-muted-foreground">{row.score}% · weight {row.weight}%{row.unrecorded ? " · full score, nothing recorded" : ""}</span>
           </li>
         ))}
       </ul>

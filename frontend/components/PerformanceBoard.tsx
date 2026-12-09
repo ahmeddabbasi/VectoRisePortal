@@ -166,7 +166,7 @@ export function PerformanceBoard() {
         </div>
         {help ? (
           <p className="text-sm text-muted-foreground">
-            One stored score is kept for each employee and period. It is a weighted sum of attendance, task completion, deadlines, schedule submission, and evaluation. A missing piece scores 0 and keeps its weight. Deductions are the stored penalty. Manual adjustments are not applied. Opening an employee does not calculate again.
+            One stored score is kept for each employee and period. It is a weighted sum of attendance, task completion, deadlines, schedule submission, and evaluation. Schedule submission and evaluation keep their full score when nothing was recorded. Attendance, task completion, and deadlines score 0 when they have no data, and each part keeps its weight. Deductions are the stored penalty. Manual adjustments are not applied. Opening an employee does not calculate again.
           </p>
         ) : null}
         <p className="text-xs text-muted-foreground">Last calculated at {lastAt ? `${formatPkt(lastAt)} PKT` : "not yet"}</p>
@@ -229,7 +229,7 @@ export function PerformanceBoard() {
               <ul className="space-y-2 text-sm">
                 {selected.components.map((item) => (
                   <li key={item.key} className="flex items-center justify-between gap-3 border-t border-[#cfdce7] py-2">
-                    <span>{item.label}</span>
+                    <span>{item.label}{item.detail?.unrecorded ? <span className="text-muted-foreground"> · full score, nothing recorded</span> : null}</span>
                     <span>{item.score == null ? "—" : item.score}</span>
                   </li>
                 ))}
