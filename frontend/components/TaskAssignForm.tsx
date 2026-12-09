@@ -106,7 +106,7 @@ export function TaskAssignForm({
   const refs = useRef<Record<string, HTMLElement | null>>({});
   const assignee = mode === "self" ? "" : String(employeeId || fields.assigned_employee_id);
   const current = { ...fields, assigned_employee_id: assignee };
-  const invalid = problems(current, mode === "self" ? [] : files, mode !== "self" && !employeeId);
+  const invalid = problems(current, files, mode !== "self" && !employeeId);
   const blocked = busy || Boolean(invalid.title || invalid.assigned_employee_id || invalid.priority || invalid.estimated_minutes || invalid.files || invalid.description || invalid.notes || invalid.due_date);
 
   function set<K extends keyof Fields>(key: K, value: Fields[K]) {
@@ -127,7 +127,7 @@ export function TaskAssignForm({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const nextErrors = problems(current, mode === "self" ? [] : files, mode !== "self" && !employeeId);
+    const nextErrors = problems(current, files, mode !== "self" && !employeeId);
     setErrors(nextErrors);
     const first = Object.keys(nextErrors)[0];
     if (first) {
@@ -146,7 +146,11 @@ export function TaskAssignForm({
         notes: current.notes.trim(),
       };
       if (current.estimated_minutes) payload.estimated_minutes = current.estimated_minutes;
-      if (mode === "self") {
+      if (mode === "self" && files.length) {
+        await api.createEmployeeTaskWithDocuments(payload, files, (value) => {
+          setProgress(Object.fromEntries(files.map((file) => [file.name, value])));
+        });
+      } else if (mode === "self") {
         await api.createEmployeeTask({
           title: payload.title,
           description: payload.description || null,
@@ -185,7 +189,7 @@ export function TaskAssignForm({
       setFields({ ...EMPTY, assigned_employee_id: employeeId ? String(employeeId) : "" });
       setFiles([]);
       setProgress({});
-      setNotice(files.length ? "Task assigned with documents." : mode === "self" ? "Task submitted for approval." : "Task assigned.");
+      setNotice(mode === "self" ? (files.length ? "Task submitted with documents." : "Task submitted for approval.") : files.length ? "Task assigned with documents." : "Task assigned.");
       await onSaved();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "The task was not saved";
@@ -239,8 +243,7 @@ export function TaskAssignForm({
           <textarea id="task-notes" className="input min-h-20 w-full" value={fields.notes} onChange={(event) => set("notes", event.target.value)} />
         </Field>
       </section>
-      {mode !== "self" ? (
-        <section className="space-y-3">
+      <section className="space-y-3">
           <h2 className="font-display text-lg">Documents</h2>
           <div
             className="rounded-xl border border-dashed border-[#0f7ef5]/40 p-4"
@@ -250,7 +253,7 @@ export function TaskAssignForm({
               addFiles(Array.from(event.dataTransfer.files));
             }}
           >
-            <p className="text-sm">Instruction files for the assignee. PDF, DOC, or DOCX. Up to 5 files, 10 MB each.</p>
+            <p className="text-sm">{mode === "self" ? "Attach a document to this task. PDF, DOC, or DOCX. Up to 5 files, 10 MB each." : "Instruction files for the assignee. PDF, DOC, or DOCX. Up to 5 files, 10 MB each."}</p>
             <p className="mt-1 text-xs text-muted-foreground">Drop files here or choose them. Word .doc files can contain macros. PDF or DOCX is safer.</p>
             <input
               ref={(node) => { refs.current.files = node; }}
@@ -258,7 +261,7 @@ export function TaskAssignForm({
               type="file"
               multiple
               accept={ACCEPT}
-              aria-label="Instruction files"
+              aria-label={mode === "self" ? "Task documents" : "Instruction files"}
               onChange={(event) => {
                 addFiles(Array.from(event.target.files || []));
                 event.target.value = "";
@@ -276,7 +279,6 @@ export function TaskAssignForm({
             </ul>
           </div>
         </section>
-      ) : null}
       {notice ? <p className={`text-sm ${notice.includes("assigned") || notice.includes("submitted") ? "text-muted-foreground" : "text-red-700"}`} role="status">{notice}</p> : null}
       <button type="submit" className="btn-primary" disabled={blocked}>{busy ? "Saving…" : mode === "self" ? "Submit for approval" : "Assign task"}</button>
     </form>

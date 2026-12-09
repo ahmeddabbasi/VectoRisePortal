@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { RecordCheckout, type CorrectionRecord } from "@/components/RecordCheckout";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, downloadCsv } from "@/lib/api";
 import { formatPktTime, pktDateISO } from "@/lib/time";
@@ -84,7 +85,7 @@ const STARTING_FILTERS: AttendanceFilters = {
   teamLeadId: "",
 };
 
-export function AttendanceEvaluation({ team = false, employees = [] }: { team?: boolean; employees?: { id: number; name: string }[] }) {
+export function AttendanceEvaluation({ team = false, employees = [], canCorrect = false }: { team?: boolean; employees?: { id: number; name: string }[]; canCorrect?: boolean }) {
   const [draft, setDraft] = useState<AttendanceFilters>(STARTING_FILTERS);
   const [applied, setApplied] = useState<AttendanceFilters>(STARTING_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -95,6 +96,7 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
+  const [correcting, setCorrecting] = useState<CorrectionRecord | null>(null);
   const range = useMemo(() => periodRange(applied.preset, applied.customStart, applied.customEnd), [applied]);
   const dirty = JSON.stringify(draft) !== JSON.stringify(applied);
 
@@ -127,6 +129,15 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
     // Apply is the only control that changes the applied filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applied, team]);
+
+  useEffect(() => {
+    if (!canCorrect) return;
+    const refresh = () => { load(page); };
+    window.addEventListener("attendance-corrected", refresh);
+    return () => window.removeEventListener("attendance-corrected", refresh);
+    // Reload the open employee after a checkout is recorded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canCorrect, applied, team, page]);
 
   async function exportCsv() {
     setExporting(true);
@@ -229,14 +240,24 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
               <span key={bucket}>{MARKS[bucket]} {LABELS[bucket]} {String(count)}</span>
             ))}
           </div>
-          {openId === person.employee_id ? <DayTable rows={person.days} /> : null}
+          {openId === person.employee_id ? <DayTable rows={person.days} canCorrect={canCorrect} correctingId={correcting?.id ?? null} onCorrect={setCorrecting} /> : null}
+          {canCorrect && correcting && person.days.some((row: { id: number }) => row.id === correcting.id) ? (
+            <div className="mt-4">
+              <RecordCheckout record={correcting} onSaved={() => setCorrecting(null)} onCancel={() => setCorrecting(null)} />
+            </div>
+          ) : null}
         </article>
       )) : null}
       {view === "day" && data ? data.days.items.map((day: any) => (
         <section key={day.work_date} className="card p-4">
           <h2 className="font-medium">{day.work_date}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{Object.entries(day.counts).filter(([, count]) => Number(count) > 0).map(([bucket, count]) => `${MARKS[bucket]} ${LABELS[bucket]} ${count}`).join(" · ") || "No records"}</p>
-          <DayTable rows={day.records} />
+          <DayTable rows={day.records} canCorrect={canCorrect} correctingId={correcting?.id ?? null} onCorrect={setCorrecting} />
+          {canCorrect && correcting && day.records.some((row: { id: number }) => row.id === correcting.id) ? (
+            <div className="mt-4">
+              <RecordCheckout record={correcting} onSaved={() => setCorrecting(null)} onCancel={() => setCorrecting(null)} />
+            </div>
+          ) : null}
         </section>
       )) : null}
       {active && active.pages > 1 ? (
@@ -250,13 +271,24 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
   );
 }
 
-function DayTable({ rows }: { rows: any[] }) {
+function DayTable({
+  rows,
+  canCorrect = false,
+  correctingId = null,
+  onCorrect,
+}: {
+  rows: any[];
+  canCorrect?: boolean;
+  correctingId?: number | null;
+  onCorrect?: (row: CorrectionRecord) => void;
+}) {
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full min-w-[40rem] text-left text-sm">
         <thead className="text-xs text-muted-foreground">
           <tr>
             <th className="py-2">Date</th><th>Shift</th><th>Check-in</th><th>Check-out</th><th>Hours</th><th>Status</th><th>Late / short</th>
+            {canCorrect ? <th /> : null}
           </tr>
         </thead>
         <tbody>
@@ -269,6 +301,13 @@ function DayTable({ rows }: { rows: any[] }) {
               <td>{hours(row.worked_minutes)}</td>
               <td><StatusLine bucket={row.bucket} /></td>
               <td>{row.minutes_late ? `${row.minutes_late}m late` : row.minutes_short ? `${row.minutes_short}m short` : "—"}</td>
+              {canCorrect ? (
+                <td>
+                  {row.check_in_at && !row.check_out_at ? (
+                    <button type="button" className="text-xs font-semibold text-brand" aria-pressed={correctingId === row.id} onClick={() => onCorrect?.(row)}>Correct</button>
+                  ) : null}
+                </td>
+              ) : null}
             </tr>
           ))}
         </tbody>

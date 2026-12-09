@@ -461,6 +461,7 @@ export const api = {
   updateProfile: (data: Record<string, unknown>) => put<any>("/api/employee/profile", data),
   uploadProfilePhoto: async (file: File) => {
     invalidateCache("/api/employee/profile");
+    invalidateCache("/api/employee/dashboard");
     const form = new FormData();
     form.append("file", file);
     const res = await fetch(`${API_URL}/api/employee/profile/photo`, {
@@ -549,6 +550,47 @@ export const api = {
   adminTaskDocuments: () => fetchJson<any[]>("/api/admin/task-documents"),
   adminErrors: () => fetchJson<any[]>("/api/admin/errors"),
   createEmployeeTask: (data: Record<string, unknown>) => post<any>("/api/employee/tasks", data),
+  createEmployeeTaskWithDocuments: (fields: Record<string, string>, files: File[], onProgress?: (value: number) => void) =>
+    new Promise<any>((resolve, reject) => {
+      const body = new FormData();
+      Object.entries(fields).forEach(([key, value]) => {
+        if (value) body.append(key, value);
+      });
+      files.forEach((file) => body.append("files", file));
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_URL}/api/employee/tasks/with-documents`);
+      xhr.timeout = 120000;
+      const token = getToken();
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        invalidateCache("/api/employee/tasks");
+        invalidateCache("/api/hrm/tasks");
+        if (xhr.status === 401) {
+          onUnauthorized?.();
+          reject(new Error("Session expired. Please sign in again."));
+          return;
+        }
+        let detail = "The task and its documents were not saved";
+        let parsed: any = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || "{}");
+          if (typeof parsed.detail === "string") detail = parsed.detail;
+        } catch {
+          parsed = {};
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new Error(detail));
+          return;
+        }
+        resolve(parsed);
+      };
+      xhr.onerror = () => reject(new Error("The task and its documents were not saved"));
+      xhr.ontimeout = () => reject(new Error("The upload timed out. Try a smaller file."));
+      xhr.send(body);
+    }),
   updateEmployeeTask: (id: number, data: Record<string, unknown>) => put<any>(`/api/employee/tasks/${id}`, data),
   toggleChecklist: (taskId: number, itemId: number, completed: boolean) =>
     post<any>(`/api/employee/tasks/${taskId}/checklist/${itemId}/toggle?completed=${completed}`),

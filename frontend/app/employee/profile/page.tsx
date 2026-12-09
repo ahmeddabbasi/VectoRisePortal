@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { PushPrompt } from "@/components/PushPrompt";
+import { ProfilePhoto } from "@/components/ProfilePhoto";
 import { TeamHierarchy } from "@/components/TeamHierarchy";
-import { api, fetchAuthedMedia } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export default function EmployeeProfilePage() {
   const [profile, setProfile] = useState<any>(null);
@@ -14,7 +15,6 @@ export default function EmployeeProfilePage() {
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [photoSrc, setPhotoSrc] = useState<string | null>(null);
   const [team, setTeam] = useState<any>(null);
 
   useEffect(() => {
@@ -68,27 +68,6 @@ export default function EmployeeProfilePage() {
     }
   }
 
-  useEffect(() => {
-    if (!profile?.profile_photo_url) {
-      setPhotoSrc(null);
-      return;
-    }
-    let active = true;
-    let objectUrl: string | null = null;
-    fetchAuthedMedia(profile.profile_photo_url).then((url) => {
-      if (!active) {
-        if (url) URL.revokeObjectURL(url);
-        return;
-      }
-      objectUrl = url;
-      setPhotoSrc(url);
-    });
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [profile?.profile_photo_url]);
-
   if (!profile) return <p>Loading profile...</p>;
 
   return (
@@ -98,11 +77,7 @@ export default function EmployeeProfilePage() {
       {message ? <p className="text-sm text-brand">{message}</p> : null}
       <div className="card grid gap-4 p-6 md:grid-cols-2">
         <div className="md:col-span-2 flex items-center gap-4">
-          {photoSrc ? (
-            <img src={photoSrc} alt={profile.name} className="h-20 w-20 rounded-full object-cover" />
-          ) : (
-            <div className="flex h-20 w-20 items-center justify-center rounded-full bg-ink/10 text-2xl font-display">{profile.name?.[0]}</div>
-          )}
+          <ProfilePhoto url={profile.profile_photo_url} name={profile.name} size="lg" />
           <div>
             <label className="btn-secondary cursor-pointer text-xs">
               {uploading ? "Uploading..." : "Upload photo"}

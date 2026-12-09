@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AttendanceEvaluation } from "@/components/AttendanceEvaluation";
 import { KpiGrid } from "@/components/KpiGrid";
 import { DataTable } from "@/components/DataTable";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
+import { RecordCheckout, type CorrectionRecord } from "@/components/RecordCheckout";
 import { StatusBadge } from "@/components/StatusBadge";
 import { formatPktTime } from "@/lib/time";
 import { api } from "@/lib/api";
@@ -22,21 +23,25 @@ export default function AdminAttendancePage() {
   );
   const summary = data?.summary;
   const records = data?.records ?? [];
-  const [editing, setEditing] = useState<any | null>(null);
-  const [reason, setReason] = useState("");
+  const openCheckouts = records.filter((row) => row.check_in_at && !row.check_out_at);
+  const [editing, setEditing] = useState<CorrectionRecord | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
 
-  async function saveCorrection() {
-    if (!editing) return;
-    await api.correctAttendance(editing.id, {
-      check_in_at: editing.check_in_at || null,
-      check_out_at: editing.check_out_at || null,
-      status: editing.status,
-      reason,
-    });
+  useEffect(() => {
+    const refresh = () => {
+      Promise.all([api.hrmAttendance(), api.hrmAttendanceList()])
+        .then(([summary, records]) => setData({ summary, records }))
+        .catch(() => undefined);
+    };
+    window.addEventListener("attendance-corrected", refresh);
+    return () => window.removeEventListener("attendance-corrected", refresh);
+  }, [setData]);
+
+  function afterSave() {
+    const name = editing?.employee_name || "The employee";
+    const day = editing?.work_date || "that day";
+    setSaved(`${name} now has a check-out for ${day} and can check in again.`);
     setEditing(null);
-    setReason("");
-    const nextRecords = await api.hrmAttendanceList();
-    if (data) setData({ ...data, records: nextRecords });
   }
 
   if (!data && loading) return <PageSkeleton />;
@@ -44,7 +49,26 @@ export default function AdminAttendancePage() {
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Admin" title="Attendance Oversight" description="Monitor check-ins, correct records, and review daily attendance." />
-      <AttendanceEvaluation />
+      {openCheckouts.length ? (
+        <section className="card space-y-3 p-6">
+          <h2 className="font-display text-lg">Open check-outs</h2>
+          <p className="text-sm text-muted-foreground">These days have a check-in and no check-out. The employee cannot check in again until a check-out is recorded.</p>
+          <ul className="space-y-2">
+            {openCheckouts.map((row) => (
+              <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfdce7] px-3 py-2">
+                <span className="text-sm">
+                  <span className="font-medium">{row.employee_name || `Employee ${row.employee_id}`}</span>
+                  <span className="text-muted-foreground"> · {row.work_date}{row.scheduled_label ? ` · ${row.scheduled_label}` : ""}</span>
+                </span>
+                <button type="button" className="btn-secondary" onClick={() => { setSaved(null); setEditing(row); }}>Correct</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {saved ? <p className="text-sm text-muted-foreground" role="status">{saved}</p> : null}
+      {editing ? <RecordCheckout record={editing} onSaved={afterSave} onCancel={() => setEditing(null)} /> : null}
+      <AttendanceEvaluation canCorrect />
       {summary ? (
         <KpiGrid items={[
           { label: "Present", value: summary.present },
@@ -66,34 +90,21 @@ export default function AdminAttendancePage() {
             </tr>
           </thead>
           <tbody>
-            {records.map((r) => (
-              <tr key={r.id} className="table-row">
-                <td className="px-4 py-3">{r.work_date}</td>
-                <td className="px-4 py-3">{r.employee_name || `#${r.employee_id}`}</td>
-                <td className="px-4 py-3">{r.check_in_at ? formatPktTime(r.check_in_at) : "—"}</td>
-                <td className="px-4 py-3">{r.check_out_at ? formatPktTime(r.check_out_at) : "—"}</td>
-                <td className="px-4 py-3">{r.hours_label || "—"}</td>
-                <td className="px-4 py-3"><StatusBadge status={r.status} /></td>
+            {records.map((row) => (
+              <tr key={row.id} className="table-row">
+                <td className="px-4 py-3">{row.work_date}</td>
+                <td className="px-4 py-3">{row.employee_name || `#${row.employee_id}`}</td>
+                <td className="px-4 py-3">{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
+                <td className="px-4 py-3">{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
+                <td className="px-4 py-3">{row.hours_label || "—"}</td>
+                <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
                 <td className="px-4 py-3">
-                  <button type="button" className="tap-target text-xs text-brand" onClick={() => setEditing({ ...r, status: r.status })}>Correct</button>
+                  <button type="button" className="tap-target text-xs text-brand" onClick={() => { setSaved(null); setEditing(row); }}>Correct</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </DataTable>
-      {editing ? (
-        <div className="card space-y-4 p-6">
-          <h2 className="font-display text-lg">Correct Attendance — {editing.employee_name}</h2>
-          <select className="input" value={editing.status} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
-            {["on_time", "late", "incomplete", "absent", "early"].map((s) => <option key={s} value={s}>{s}</option>)}
-          </select>
-          <textarea className="input w-full min-h-20" placeholder="Reason for correction (audit log)" value={reason} onChange={(e) => setReason(e.target.value)} />
-          <div className="flex gap-2">
-            <button type="button" className="btn-primary" onClick={saveCorrection}>Save Correction</button>
-            <button type="button" className="btn-secondary" onClick={() => setEditing(null)}>Cancel</button>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }

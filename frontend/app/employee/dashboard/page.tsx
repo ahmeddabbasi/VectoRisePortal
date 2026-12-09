@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { KpiSkeleton } from "@/components/InlineSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { RuleViolationAlert } from "@/components/RuleViolationAlert";
+import { ProfilePhoto } from "@/components/ProfilePhoto";
 import { WorkClock } from "@/components/WorkClock";
 import { api } from "@/lib/api";
 import { getApiError, type ViolationDetail } from "@/lib/violations";
@@ -68,6 +69,9 @@ export default function EmployeeDashboardPage() {
   const attendance = data?.attendance || {};
   const tasks = data?.tasks || {};
   const tasksToday = data?.tasks_today || [];
+  const schedule = data?.scheduled_label || "";
+  const headline = data?.attendance_text || "Not checked in";
+  const scheduleRepeated = Boolean(schedule) && headline.replace(/\s*PKT$/i, "").trim() === schedule.trim();
 
   return (
     <div className="space-y-8">
@@ -75,6 +79,7 @@ export default function EmployeeDashboardPage() {
         eyebrow="Employee"
         title={`Welcome, ${data?.employee?.name || "Team Member"}`}
         description={data ? `Today is ${data.date}. Track attendance, tasks, and performance.` : "Loading your dashboard..."}
+        action={data?.employee ? <ProfilePhoto url={data.employee.profile_photo_url} name={data.employee.name} /> : null}
       />
 
       {!data ? (
@@ -93,11 +98,11 @@ export default function EmployeeDashboardPage() {
             <div className="mt-2 flex items-center gap-3">
               {attendance.id ? <StatusBadge status={attendance.status} /> : null}
               <span className="text-sm text-muted-foreground">
-                {data.attendance_text || "Not checked in"}
+                {scheduleRepeated ? "Not checked in" : headline}
                 {data.attendance_detail ? ` · ${data.attendance_detail}` : ""}
               </span>
             </div>
-            {data.scheduled_label ? <p className="mt-2 text-sm text-muted-foreground">{data.scheduled_label} PKT</p> : null}
+            {schedule ? <p className="mt-2 text-sm text-muted-foreground">{schedule} PKT</p> : null}
             {data.hours_label ? <p className="mt-1 text-sm">{data.hours_label}</p> : null}
             {data.checkout_block ? <p className="mt-2 text-sm text-red-700">{data.checkout_block.message}</p> : null}
           </div>

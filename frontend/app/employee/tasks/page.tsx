@@ -143,6 +143,7 @@ export default function EmployeeTasksPage() {
               </div>
 
               {task.due_date ? <p className="mt-2 text-sm text-muted-foreground">Due: {task.due_date}</p> : null}
+              <TaskDocuments taskId={task.id} uploadKinds={["submission"]} />
 
             </div>
 
