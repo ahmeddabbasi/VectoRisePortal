@@ -6,8 +6,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { TableSkeleton } from "@/components/InlineSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { DocumentList, TaskDocuments } from "@/components/TaskDocuments";
+import { TaskAssignForm } from "@/components/TaskAssignForm";
 import { api } from "@/lib/api";
-import { getApiError } from "@/lib/violations";
 import { useApiQuery } from "@/lib/useApiQuery";
 
 export default function AdminTasksPage() {
@@ -22,19 +22,7 @@ export default function AdminTasksPage() {
   const tasks = data?.tasks ?? [];
   const employees = data?.employees ?? [];
   const [documents, setDocuments] = useState<any[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [openTask, setOpenTask] = useState<number | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
-  const [form, setForm] = useState({
-    title: "",
-    description: "",
-    assigned_employee_id: 0,
-    priority: "medium",
-    task_type: "outreach",
-    due_date: "",
-    estimated_minutes: 60,
-  });
 
   async function load() {
     const [taskRows, emps] = await Promise.all([api.hrmTasks(), api.adminEmployees()]);
@@ -44,49 +32,11 @@ export default function AdminTasksPage() {
     } catch {
       setDocuments([]);
     }
-    if (emps[0] && !form.assigned_employee_id) setForm((f) => ({ ...f, assigned_employee_id: emps[0].id }));
   }
 
   useEffect(() => {
     api.adminTaskDocuments().then(setDocuments).catch(() => setDocuments([]));
   }, []);
-
-  useEffect(() => {
-    if (!employees.length) return;
-    setForm((current) => (
-      employees.some((employee) => employee.id === current.assigned_employee_id)
-        ? current
-        : { ...current, assigned_employee_id: employees[0].id }
-    ));
-  }, [employees]);
-
-  async function assignTask(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.assigned_employee_id || busy) return;
-    setBusy(true);
-    setNotice(null);
-    try {
-      const created = await api.createTask({ ...form, due_date: form.due_date || null, auto_checklist: true });
-      const attached = files;
-      const failed: string[] = [];
-      for (const file of attached) {
-        try {
-          await api.uploadTaskFile(created.id, file, "instruction");
-        } catch {
-          failed.push(file.name);
-        }
-      }
-      setForm((current) => ({ ...current, title: "", description: "" }));
-      setFiles([]);
-      if (created?.id) setOpenTask(created.id);
-      setNotice(failed.length ? `Task assigned. These files were not saved: ${failed.join(", ")}` : attached.length ? "Task assigned with documents." : "Task assigned.");
-      await load();
-    } catch (err) {
-      setNotice(getApiError(err).message);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function approveTask(id: number) {
     await api.approveTask(id);
@@ -142,39 +92,7 @@ export default function AdminTasksPage() {
         </section>
       ) : null}
 
-      <form onSubmit={assignTask} className="card grid gap-4 p-6 md:grid-cols-2">
-        <h2 className="font-display text-lg md:col-span-2">Assign task to employee</h2>
-        <input className="input md:col-span-2" placeholder="Task title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required />
-        <textarea className="input md:col-span-2 min-h-20" placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <select className="input" value={form.assigned_employee_id || ""} onChange={(e) => setForm({ ...form, assigned_employee_id: Number(e.target.value) })} required>
-          <option value="" disabled>Choose an employee</option>
-          {employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-        </select>
-        <select className="input" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
-          {["low", "medium", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select className="input" value={form.task_type} onChange={(e) => setForm({ ...form, task_type: e.target.value })}>
-          <option value="outreach">Outreach</option>
-          <option value="research">Research</option>
-          <option value="general">General</option>
-        </select>
-        <input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
-        <input className="input" type="number" placeholder="Est. minutes" value={form.estimated_minutes} onChange={(e) => setForm({ ...form, estimated_minutes: Number(e.target.value) })} />
-        <label
-          className="block rounded-xl border border-dashed border-[#0f7ef5]/40 p-4 text-sm md:col-span-2"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            setFiles(Array.from(event.dataTransfer.files).slice(0, 5));
-          }}
-        >
-          Task documents (PDF, DOC, or DOCX, up to 5 files, 10 MB each). Drop them here or choose files.
-          <input className="mt-2 block w-full text-sm" type="file" multiple accept=".pdf,.doc,.docx,application/pdf,application/msword" onChange={(event) => setFiles(Array.from(event.target.files || []).slice(0, 5))} />
-          {files.length ? <span className="mt-2 block text-xs text-muted-foreground">{files.map((file) => file.name).join(", ")}</span> : null}
-        </label>
-        {notice ? <p className={`text-sm md:col-span-2 ${notice.startsWith("Task assigned") && !notice.includes("not saved") ? "text-muted-foreground" : "text-red-600"}`}>{notice}</p> : null}
-        <button type="submit" className="btn-primary md:col-span-2" disabled={busy || !form.assigned_employee_id}>{busy ? "Assigning…" : "Assign Task"}</button>
-      </form>
+      <TaskAssignForm mode="admin" people={employees.map((employee) => ({ id: employee.id, name: employee.name }))} onSaved={load} />
 
       {!data && loading ? <TableSkeleton rows={8} /> : null}
       <DataTable minWidth="40rem">

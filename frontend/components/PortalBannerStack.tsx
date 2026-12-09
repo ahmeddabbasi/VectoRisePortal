@@ -4,14 +4,21 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { bannerCopy } from "@/components/PushSurfaces";
 import { usePush } from "@/components/PushExperience";
+import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 
 type Gap = "both" | "email" | "phone";
 
-export function PortalBannerStack({ profile = false }: { profile?: boolean }) {
+export function PortalBannerStack({ profile = false, tracking = false }: { profile?: boolean; tracking?: boolean }) {
   const pathname = usePathname();
   const push = usePush();
+  const { user, patchUser } = useAuth();
   const [gap, setGap] = useState<Gap | null>(null);
+  const [ackHidden, setAckHidden] = useState(false);
+  const [ackBusy, setAckBusy] = useState(false);
+  const [ackError, setAckError] = useState<string | null>(null);
+  const [learnMore, setLearnMore] = useState(false);
+  const showAck = tracking && user?.presence_acknowledged === false && !ackHidden;
 
   useEffect(() => {
     if (!profile) return;
@@ -44,14 +51,43 @@ export function PortalBannerStack({ profile = false }: { profile?: boolean }) {
       : gap === "phone"
         ? "Add your phone number in settings to complete your profile."
         : "Complete your profile. Add your email and phone number in settings.";
-  const showProfile = Boolean(profile && gap && !pathname.startsWith("/employee/profile"));
-  const showPush = !showProfile && Boolean(push.bannerOpen && push.state && push.facts);
-  const open = showProfile || showPush;
+  const showProfile = !showAck && Boolean(profile && gap && !pathname.startsWith("/employee/profile"));
+  const showPush = !showAck && !showProfile && Boolean(push.bannerOpen && push.state && push.facts);
+  const open = showAck || showProfile || showPush;
+
+  function acknowledge() {
+    if (ackBusy) return;
+    setAckBusy(true);
+    setAckError(null);
+    setAckHidden(true);
+    api.acknowledgePresence()
+      .then(() => patchUser({ presence_acknowledged: true }))
+      .catch(() => {
+        setAckError("Saved on this device for now. It will be checked again next time you open the portal.");
+        window.setTimeout(() => {
+          api.acknowledgePresence().then(() => patchUser({ presence_acknowledged: true })).catch(() => undefined);
+        }, 4000);
+      })
+      .finally(() => setAckBusy(false));
+  }
 
   return (
     <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
       <div className="overflow-hidden">
         <div className="px-4 pb-1 pt-3 sm:px-5 md:px-10 lg:px-12">
+          {showAck ? (
+            <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Activity tracking">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm leading-5 text-[#0f1c2e]">We track your activity in this portal during work hours.</p>
+                {learnMore ? <p className="mt-1 text-xs text-muted-foreground">While the portal is open, it records whether you are active, idle, or away from the tab. It does not read what you type, and it does not take screenshots.</p> : null}
+                {ackError ? <p className="mt-1 text-xs text-muted-foreground">{ackError}</p> : null}
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <button type="button" className="inline-flex h-11 items-center px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground" onClick={() => setLearnMore((openMore) => !openMore)} aria-expanded={learnMore}>Learn more</button>
+                <button type="button" className="btn-primary" onClick={acknowledge} disabled={ackBusy}>{ackBusy ? "Saving…" : "I understand"}</button>
+              </div>
+            </div>
+          ) : null}
           {showProfile ? (
             <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Complete profile">
               <p className="min-w-0 flex-1 text-sm leading-5 text-[#0f1c2e]">{profileText}</p>

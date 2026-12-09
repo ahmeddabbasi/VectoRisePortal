@@ -58,6 +58,24 @@ export function formatChartDay(iso: string): string {
   return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: ZONE }).format(new Date(Date.UTC(year, month - 1, day, 12)));
 }
 
+export function shiftPktDate(iso: string, days: number) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const value = new Date(Date.UTC(year, month - 1, day));
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+export function pktMonday(iso = pktDateISO()) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  return shiftPktDate(iso, mondayOffset);
+}
+
+export function lastCompletedWeek(today = pktDateISO()) {
+  return shiftPktDate(pktMonday(today), -7);
+}
+
 export function pktDateISO(value: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: ZONE,

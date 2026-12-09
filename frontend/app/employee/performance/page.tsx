@@ -1,30 +1,61 @@
 "use client";
 
+import { useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { KpiGrid } from "@/components/KpiGrid";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, downloadCsv } from "@/lib/api";
-import { pktDateISO } from "@/lib/time";
+import { formatChartDay, lastCompletedWeek, pktMonday, shiftPktDate } from "@/lib/time";
 import { useCachedQuery } from "@/lib/useApiQuery";
 
 export default function EmployeePerformancePage() {
   const { user } = useAuth();
   const { data, loading } = useCachedQuery("/api/employee/performance", () => api.employeePerformance());
+  const [week, setWeek] = useState(lastCompletedWeek());
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   if (!data && loading) return <PageSkeleton />;
   if (!data) return null;
 
   const latestScore = data.score_history?.[0];
+  const weeks = Array.from({ length: 12 }, (_, index) => {
+    const start = shiftPktDate(pktMonday(), -7 * index);
+    return { start, end: shiftPktDate(start, 6), current: index === 0 };
+  });
+
+  async function downloadReport() {
+    if (!user?.employee_id || busy) return;
+    setBusy(true);
+    setDownloadError(null);
+    setNotice(null);
+    try {
+      await downloadCsv(api.weeklyReportPath({ employee_id: String(user.employee_id), week }), "weekly-report.pdf");
+      setNotice("Report saved.");
+    } catch (err: unknown) {
+      setDownloadError(err instanceof Error ? err.message : "Could not download that report");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="space-y-8">
       <PageHeader eyebrow="Employee" title="Performance Analytics" description="Objective metrics based on attendance, tasks, and schedule compliance." />
       {user?.employee_id ? (
-        <button type="button" className="btn-secondary" onClick={() => downloadCsv(api.weeklyReportPath({ employee_id: String(user.employee_id), week: pktDateISO() }), "weekly-report.pdf")}>
-          Download this week's PDF
-        </button>
+        <div className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
+          <label className="text-sm sm:w-80">Week
+            <select className="input mt-1" value={week} onChange={(event) => setWeek(event.target.value)}>
+              {weeks.map((item) => <option key={item.start} value={item.start}>{item.current ? "This week · " : ""}{formatChartDay(item.start)} – {formatChartDay(item.end)}</option>)}
+            </select>
+          </label>
+          <button type="button" className="btn-secondary" onClick={downloadReport} disabled={busy}>{busy ? "Saving…" : "Download PDF"}</button>
+        </div>
       ) : null}
+      {downloadError ? <p className="text-sm text-red-700">{downloadError} <button type="button" className="underline" onClick={downloadReport}>Retry</button></p> : null}
+      {notice ? <p className="text-sm text-muted-foreground" role="status">{notice}</p> : null}
       <KpiGrid items={[
         { label: "Attendance Score", value: `${data.attendance_score ?? 0}%` },
         { label: "Task Score", value: `${data.task_score ?? 0}%` },

@@ -9,6 +9,7 @@ import { TableSkeleton } from "@/components/InlineSkeleton";
 
 import { RuleViolationAlert } from "@/components/RuleViolationAlert";
 import { TaskDocuments } from "@/components/TaskDocuments";
+import { TaskAssignForm } from "@/components/TaskAssignForm";
 import { StatusBadge } from "@/components/StatusBadge";
 
 import { api } from "@/lib/api";
@@ -23,10 +24,6 @@ export default function EmployeeTasksPage() {
 
   const [activeTimer, setActiveTimer] = useState<number | null>(null);
 
-  const [form, setForm] = useState({ title: "", description: "", priority: "medium", due_date: "" });
-
-  const [submitting, setSubmitting] = useState(false);
-
   const [error, setError] = useState<string | null>(null);
   const [alert, setAlert] = useState<ViolationDetail | null>(null);
 
@@ -35,48 +32,6 @@ export default function EmployeeTasksPage() {
   async function reload() {
     setTasks(await api.employeeTasks());
   }
-
-  async function submitTask(e: React.FormEvent) {
-
-    e.preventDefault();
-
-    setSubmitting(true);
-
-    setError(null);
-
-    try {
-
-      await api.createEmployeeTask({
-
-        title: form.title,
-
-        description: form.description || null,
-
-        priority: form.priority,
-
-        due_date: form.due_date || null,
-
-        task_type: "general",
-
-      });
-
-      setForm({ title: "", description: "", priority: "medium", due_date: "" });
-
-      await reload();
-
-    } catch (err: any) {
-
-      setError(err.message || "Failed to submit task");
-
-    } finally {
-
-      setSubmitting(false);
-
-    }
-
-  }
-
-
 
   async function runTaskAction(action: () => Promise<void>) {
     setAlert(null);
@@ -142,53 +97,8 @@ export default function EmployeeTasksPage() {
 
       {alert ? <RuleViolationAlert violation={alert} onDismiss={() => setAlert(null)} /> : null}
 
-      <form onSubmit={submitTask} className="card grid gap-4 p-6 md:grid-cols-2">
-
-        <h2 className="font-display text-lg md:col-span-2">Submit today&apos;s task</h2>
-
-        <input
-
-          className="input md:col-span-2"
-
-          placeholder="What will you work on today?"
-
-          value={form.title}
-
-          onChange={(e) => setForm({ ...form, title: e.target.value })}
-
-          required
-
-        />
-
-        <textarea
-
-          className="input md:col-span-2 min-h-20"
-
-          placeholder="Details (optional)"
-
-          value={form.description}
-
-          onChange={(e) => setForm({ ...form, description: e.target.value })}
-
-        />
-
-        <select className="input" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
-
-          {["low", "medium", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}
-
-        </select>
-
-        <input className="input" type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
-
-        {error ? <p className="text-sm text-red-600 md:col-span-2">{error}</p> : null}
-
-        <button type="submit" className="btn-primary md:col-span-2" disabled={submitting}>
-
-          {submitting ? "Submitting..." : "Submit for approval"}
-
-        </button>
-
-      </form>
+      <TaskAssignForm mode="self" onSaved={reload} />
+      {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
 
 

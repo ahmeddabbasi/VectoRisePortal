@@ -15,7 +15,7 @@ export default function EmployeeLayout({ children }: { children: React.ReactNode
           <div className="sticky top-0 z-40 hidden h-16 shrink-0 items-center justify-end px-4 pt-[env(safe-area-inset-top)] lg:flex lg:px-12">
             <PortalHeaderActions chatHref="/employee/chat" notificationsHref="/employee/notifications" />
           </div>
-          <PortalBannerStack profile />
+          <PortalBannerStack profile tracking />
           <PresenceTracker />
           <PushSurfaces />
           <div className="pointer-events-none absolute inset-0 grid-lines opacity-30" />

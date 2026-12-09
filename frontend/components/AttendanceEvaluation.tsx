@@ -62,22 +62,41 @@ function StatusLine({ bucket }: { bucket: string }) {
   );
 }
 
+type AttendanceFilters = {
+  preset: string;
+  customStart: string;
+  customEnd: string;
+  search: string;
+  status: string;
+  sort: string;
+  employeeId: string;
+  teamLeadId: string;
+};
+
+const STARTING_FILTERS: AttendanceFilters = {
+  preset: "this_week",
+  customStart: "",
+  customEnd: "",
+  search: "",
+  status: "all",
+  sort: "name",
+  employeeId: "",
+  teamLeadId: "",
+};
+
 export function AttendanceEvaluation({ team = false, employees = [] }: { team?: boolean; employees?: { id: number; name: string }[] }) {
-  const [preset, setPreset] = useState("this_week");
-  const [customStart, setCustomStart] = useState("");
-  const [customEnd, setCustomEnd] = useState("");
+  const [draft, setDraft] = useState<AttendanceFilters>(STARTING_FILTERS);
+  const [applied, setApplied] = useState<AttendanceFilters>(STARTING_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [view, setView] = useState<"employee" | "day">("employee");
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("all");
-  const [sort, setSort] = useState("name");
-  const [employeeId, setEmployeeId] = useState("");
-  const [teamLeadId, setTeamLeadId] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<number | null>(null);
-  const range = useMemo(() => periodRange(preset, customStart, customEnd), [preset, customStart, customEnd]);
+  const range = useMemo(() => periodRange(applied.preset, applied.customStart, applied.customEnd), [applied]);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(applied);
 
   async function load(nextPage = page) {
     setError(null);
@@ -87,11 +106,11 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
         start: range.start,
         end: range.end,
         team: team ? "true" : undefined,
-        team_lead_id: teamLeadId || undefined,
-        employee_id: employeeId || undefined,
-        status,
-        search: search.trim() || undefined,
-        sort,
+        team_lead_id: applied.teamLeadId || undefined,
+        employee_id: applied.employeeId || undefined,
+        status: applied.status,
+        search: applied.search.trim() || undefined,
+        sort: applied.sort,
         page: String(nextPage),
       });
       setData(result);
@@ -105,66 +124,84 @@ export function AttendanceEvaluation({ team = false, employees = [] }: { team?: 
 
   useEffect(() => {
     load(1);
-    // The period is applied as soon as it changes. Other filters use Apply.
+    // Apply is the only control that changes the applied filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [range.start, range.end, team]);
+  }, [applied, team]);
+
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      await downloadCsv(api.attendanceEvaluationCsv({
+        start: range.start,
+        end: range.end,
+        team: team ? "true" : undefined,
+        team_lead_id: applied.teamLeadId || undefined,
+        employee_id: applied.employeeId || undefined,
+        status: applied.status,
+        search: applied.search.trim() || undefined,
+      }), "attendance-evaluation.csv");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Could not download that export");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const active = data ? (view === "employee" ? data.employees : data.days) : null;
 
   return (
-    <div className="space-y-4">
-      <div className="card grid gap-3 p-4 md:grid-cols-4">
-        <label className="text-sm">Period
-          <select className="input mt-1" value={preset} onChange={(event) => { setPreset(event.target.value); setPage(1); }}>
-            <option value="this_week">This week</option>
-            <option value="last_week">Last week</option>
-            <option value="this_month">This month</option>
-            <option value="custom">Custom</option>
-          </select>
-        </label>
-        {preset === "custom" ? (
-          <>
-            <label className="text-sm">From<input className="input mt-1" type="date" value={customStart} onChange={(event) => setCustomStart(event.target.value)} /></label>
-            <label className="text-sm">To<input className="input mt-1" type="date" value={customEnd} onChange={(event) => setCustomEnd(event.target.value)} /></label>
-          </>
-        ) : null}
-        {!team && (data?.options?.teams || []).length ? (
-          <label className="text-sm">Team
-            <select className="input mt-1" value={teamLeadId} onChange={(event) => setTeamLeadId(event.target.value)}>
-              <option value="">All teams</option>
-              {data.options.teams.map((lead: { id: number; name: string }) => <option key={lead.id} value={lead.id}>{lead.name}</option>)}
+    <div className="space-y-4 pb-24 md:pb-0">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Attendance view">
+        <button type="button" className={view === "employee" ? "btn-secondary border-[#0f1c2e] text-[#0f1c2e]" : "btn-secondary"} aria-pressed={view === "employee"} onClick={() => setView("employee")}>By employee</button>
+        <button type="button" className={view === "day" ? "btn-secondary border-[#0f1c2e] text-[#0f1c2e]" : "btn-secondary"} aria-pressed={view === "day"} onClick={() => setView("day")}>By day</button>
+      </div>
+      <div className="card p-4 pb-24 md:pb-4">
+        <button type="button" className="btn-secondary mb-3 md:hidden" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen}>{filtersOpen ? "Hide filters" : "Show filters"}</button>
+        <div className={`${filtersOpen ? "grid" : "hidden"} gap-3 md:grid md:grid-cols-4`}>
+          <label className="text-sm">Date range
+            <select className="input mt-1" value={draft.preset} onChange={(event) => setDraft({ ...draft, preset: event.target.value })}>
+              <option value="this_week">This week</option>
+              <option value="last_week">Last week</option>
+              <option value="this_month">This month</option>
+              <option value="custom">Custom</option>
             </select>
           </label>
-        ) : null}
-        <label className="text-sm">Employee
-          <select className="input mt-1" value={employeeId} onChange={(event) => setEmployeeId(event.target.value)}>
-            <option value="">{team ? "My team" : "Everyone in scope"}</option>
-            {(employees.length ? employees : data?.options?.employees || []).map((person: { id: number; name: string }) => <option key={person.id} value={person.id}>{person.name}</option>)}
-          </select>
-        </label>
-        <label className="text-sm">Status
-          <select className="input mt-1" value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="all">All statuses</option>
-            {Object.entries(LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select>
-        </label>
-        <label className="text-sm">Search
-          <input className="input mt-1" value={search} placeholder="Employee name" onChange={(event) => setSearch(event.target.value)} />
-        </label>
-        <label className="text-sm">Sort
-          <select className="input mt-1" value={sort} onChange={(event) => setSort(event.target.value)}>
-            <option value="name">Name</option>
-            <option value="punctuality">Punctuality</option>
-            <option value="late">Late days</option>
-            <option value="hours">Hours worked</option>
-          </select>
-        </label>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={view === "employee" ? "btn-primary" : "btn-secondary"} onClick={() => setView("employee")}>By employee</button>
-        <button type="button" className={view === "day" ? "btn-primary" : "btn-secondary"} onClick={() => setView("day")}>By day</button>
-        <button type="button" className="btn-secondary" onClick={() => load(1)}>Apply</button>
-        <button type="button" className="btn-secondary" onClick={() => downloadCsv(api.attendanceEvaluationCsv({ start: range.start, end: range.end, team: team ? "true" : undefined, team_lead_id: teamLeadId || undefined, employee_id: employeeId || undefined, status, search: search.trim() || undefined }), "attendance-evaluation.csv")}>Export CSV</button>
+          {draft.preset === "custom" ? (
+            <>
+              <label className="text-sm">From<input className="input mt-1" type="date" value={draft.customStart} onChange={(event) => setDraft({ ...draft, customStart: event.target.value })} /></label>
+              <label className="text-sm">To<input className="input mt-1" type="date" value={draft.customEnd} onChange={(event) => setDraft({ ...draft, customEnd: event.target.value })} /></label>
+            </>
+          ) : null}
+          {!team && (data?.options?.teams || []).length ? (
+            <label className="text-sm">Team
+              <select className="input mt-1" value={draft.teamLeadId} onChange={(event) => setDraft({ ...draft, teamLeadId: event.target.value })}>
+                <option value="">All teams</option>
+                {data.options.teams.map((lead: { id: number; name: string }) => <option key={lead.id} value={lead.id}>{lead.name}</option>)}
+              </select>
+            </label>
+          ) : null}
+          <label className="text-sm">Employee
+            <select className="input mt-1" value={draft.employeeId} onChange={(event) => setDraft({ ...draft, employeeId: event.target.value })}>
+              <option value="">{team ? "My team" : "Everyone in scope"}</option>
+              {(employees.length ? employees : data?.options?.employees || []).map((person: { id: number; name: string }) => <option key={person.id} value={person.id}>{person.name}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">Status
+            <select className="input mt-1" value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value })}>
+              <option value="all">All statuses</option>
+              {Object.entries(LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+          </label>
+          <label className="text-sm">Search
+            <input className="input mt-1" value={draft.search} placeholder="Employee name" onChange={(event) => setDraft({ ...draft, search: event.target.value })} />
+          </label>
+        </div>
+        <div className="fixed inset-x-0 bottom-0 z-20 flex items-center gap-2 border-t border-[#cfdce7] bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:static md:z-auto md:mt-4 md:border-0 md:bg-transparent md:p-0">
+          <button type="button" className="btn-primary" onClick={() => setApplied(draft)} disabled={!dirty || loading}>Apply</button>
+          <button type="button" className="inline-flex h-11 items-center px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground" onClick={() => { setDraft(STARTING_FILTERS); setApplied(STARTING_FILTERS); }}>Reset</button>
+          <button type="button" className="btn-secondary ml-auto" onClick={exportCsv} disabled={exporting}>{exporting ? "Exporting…" : "↓ Export CSV"}</button>
+        </div>
       </div>
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
       {loading && !data ? <p className="text-sm text-muted-foreground">Loading attendance…</p> : null}

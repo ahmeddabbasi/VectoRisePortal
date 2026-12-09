@@ -9,6 +9,7 @@ type AuthContextValue = {
   loading: boolean;
   login: (email: string, password: string) => Promise<string>;
   logout: () => void;
+  patchUser: (partial: Partial<AuthUser>) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -58,6 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           sales_access: Boolean(me.sales_access),
           can_review_tasks: Boolean(me.can_review_tasks),
           leads_team: Boolean(me.leads_team),
+          presence_acknowledged: Boolean(me.presence_acknowledged),
         };
         storeAuth(authUser);
         setUser(authUser);
@@ -82,13 +84,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       sales_access: Boolean(result.sales_access),
       can_review_tasks: Boolean(result.can_review_tasks),
       leads_team: Boolean(result.leads_team),
+      presence_acknowledged: Boolean(result.presence_acknowledged),
     };
     storeAuth(authUser);
     setUser(authUser);
     return getHomeRoute(authUser.role);
   }, []);
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading, login, logout]);
+  const patchUser = useCallback((partial: Partial<AuthUser>) => {
+    setUser((current) => {
+      if (!current) return current;
+      const next = { ...current, ...partial };
+      storeAuth(next);
+      return next;
+    });
+  }, []);
+
+  const value = useMemo(() => ({ user, loading, login, logout, patchUser }), [user, loading, login, logout, patchUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

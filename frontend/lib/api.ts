@@ -37,14 +37,30 @@ export async function fetchAuthedBlob(path: string): Promise<Blob> {
 }
 
 export async function downloadCsv(path: string, filename: string) {
+  if (path !== "/health") await wakeApi();
   const res = await fetch(`${API_URL}${path}`, { headers: authHeaders() });
-  if (!res.ok) throw new Error("Could not download that export");
+  if (!res.ok) {
+    let detail = "Could not download that export";
+    try {
+      const body = await res.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      detail = "Could not download that export";
+    }
+    throw new Error(detail);
+  }
+  const failures = Number(res.headers.get("X-Report-Failures") || "0");
+  const disposition = res.headers.get("Content-Disposition") || "";
+  const named = disposition.match(/filename="([^"]+)"/);
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = named?.[1] || filename;
+  document.body.appendChild(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return failures;
 }
 
 export async function downloadAuthedFile(path: string, filename: string) {
@@ -343,6 +359,7 @@ export const api = {
       sales_access?: boolean;
       can_review_tasks?: boolean;
       leads_team?: boolean;
+      presence_acknowledged?: boolean;
     }>(
       "/api/auth/login",
       { method: "POST", body: JSON.stringify({ email, password }) },
@@ -369,6 +386,7 @@ export const api = {
       sales_access?: boolean;
       can_review_tasks?: boolean;
       leads_team?: boolean;
+      presence_acknowledged?: boolean;
     }>("/api/auth/me"),
 
   adminDashboard: () => fetchJson<any>("/api/admin/dashboard"),
@@ -396,8 +414,10 @@ export const api = {
   createAnnouncement: (data: { title: string; body: string }) => post<any>("/api/admin/announcements", data),
   createEvaluation: (data: Record<string, unknown>) => post<any>("/api/admin/evaluations", data),
   listEvaluations: () => fetchJson<any[]>("/api/admin/evaluations"),
-  performanceScores: () => fetchJson<any[]>("/api/admin/performance/scores"),
+  performanceScores: (params: Record<string, string | undefined> = {}) => fetchJson<any[]>(`/api/admin/performance/scores${qs(params)}`),
   calculatePerformance: (employeeId: number) => post<any>(`/api/admin/performance/${employeeId}/calculate`),
+  calculatePerformancePeriod: (data: { period_start: string; period_end: string; employee_ids?: number[] }) =>
+    post<{ scores: any[] }>("/api/admin/performance/calculate", data),
 
   attendanceEvaluation: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/evaluation${qs(params)}`),
   attendanceEvaluationCsv: (params: Record<string, string | undefined>) => `/api/attendance/evaluation.csv${qs(params)}`,
@@ -575,18 +595,47 @@ export const api = {
   teamTasks: (employeeId: number) => fetchJson<any[]>(`/api/team/reports/${employeeId}/tasks`, {}, true, { fresh: true }),
   assignTeamTask: (employeeId: number, data: Record<string, unknown>) =>
     post<any>(`/api/team/reports/${employeeId}/tasks`, { ...data, assigned_employee_id: employeeId }),
-  assignTeamTaskWithInstructions: async (employeeId: number, title: string, dueDate: string, files: File[]) => {
-    const body = new FormData();
-    body.append("title", title);
-    if (dueDate) body.append("due_date", dueDate);
-    files.forEach((file) => body.append("files", file));
-    const response = await resilientFetch(`/api/team/reports/${employeeId}/tasks/with-instructions`, { method: "POST", body }, true, false);
-    if (!response.ok) {
-      const err = await response.json().catch(() => ({}));
-      throw new Error(typeof err.detail === "string" ? err.detail : "The task and its instruction files were not saved");
-    }
-    return response.json();
-  },
+  assignTaskWithInstructions: (employeeId: number, fields: Record<string, string>, files: File[], onProgress?: (value: number) => void) =>
+    new Promise<any>((resolve, reject) => {
+      const body = new FormData();
+      Object.entries(fields).forEach(([key, value]) => {
+        if (value) body.append(key, value);
+      });
+      files.forEach((file) => body.append("files", file));
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${API_URL}/api/team/reports/${employeeId}/tasks/with-instructions`);
+      xhr.timeout = 120000;
+      const token = getToken();
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        invalidateCache("/api/team");
+        invalidateCache("/api/hrm/tasks");
+        if (xhr.status === 401) {
+          onUnauthorized?.();
+          reject(new Error("Session expired. Please sign in again."));
+          return;
+        }
+        let detail = "The task and its instruction files were not saved";
+        let parsed: any = {};
+        try {
+          parsed = JSON.parse(xhr.responseText || "{}");
+          if (typeof parsed.detail === "string") detail = parsed.detail;
+        } catch {
+          parsed = {};
+        }
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new Error(detail));
+          return;
+        }
+        resolve(parsed);
+      };
+      xhr.onerror = () => reject(new Error("The task and its instruction files were not saved"));
+      xhr.ontimeout = () => reject(new Error("The upload took too long. Nothing was saved. Please try again."));
+      void wakeApi().finally(() => xhr.send(body));
+    }),
   uploadInstructions: async (taskId: number, files: File[]) => {
     const body = new FormData();
     files.forEach((file) => body.append("files", file));
