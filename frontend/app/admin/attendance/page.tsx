@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { AttendanceEvaluation } from "@/components/AttendanceEvaluation";
 import { KpiGrid } from "@/components/KpiGrid";
 import { DataTable } from "@/components/DataTable";
@@ -24,7 +24,7 @@ export default function AdminAttendancePage() {
   const summary = data?.summary;
   const records = data?.records ?? [];
   const openCheckouts = records.filter((row) => row.check_in_at && !row.check_out_at);
-  const [editing, setEditing] = useState<CorrectionRecord | null>(null);
+  const [editing, setEditing] = useState<{ source: "open" | "table"; record: CorrectionRecord } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,9 +38,11 @@ export default function AdminAttendancePage() {
   }, [setData]);
 
   function afterSave() {
-    const name = editing?.employee_name || "The employee";
-    const day = editing?.work_date || "that day";
-    setSaved(`${name} now has a check-out for ${day} and can check in again.`);
+    const record = editing?.record;
+    const name = record?.employee_name || "The employee";
+    const day = record?.work_date || "that day";
+    const blocked = Boolean(record?.check_in_at && !record?.check_out_at);
+    setSaved(blocked ? `${name} now has a check-out for ${day} and can check in again.` : `Attendance for ${name} on ${day} was updated.`);
     setEditing(null);
   }
 
@@ -60,14 +62,14 @@ export default function AdminAttendancePage() {
                   <span className="font-medium">{row.employee_name || `Employee ${row.employee_id}`}</span>
                   <span className="text-muted-foreground"> · {row.work_date}{row.scheduled_label ? ` · ${row.scheduled_label}` : ""}</span>
                 </span>
-                <button type="button" className="btn-secondary" onClick={() => { setSaved(null); setEditing(row); }}>Correct</button>
+                <button type="button" className="btn-secondary" onClick={() => { setSaved(null); setEditing({ source: "open", record: row }); }}>Correct</button>
               </li>
             ))}
           </ul>
         </section>
       ) : null}
       {saved ? <p className="text-sm text-muted-foreground" role="status">{saved}</p> : null}
-      {editing ? <RecordCheckout record={editing} onSaved={afterSave} onCancel={() => setEditing(null)} /> : null}
+      {editing?.source === "open" ? <RecordCheckout key={editing.record.id} record={editing.record} onSaved={afterSave} onCancel={() => setEditing(null)} /> : null}
       <AttendanceEvaluation canCorrect />
       {summary ? (
         <KpiGrid items={[
@@ -91,17 +93,36 @@ export default function AdminAttendancePage() {
           </thead>
           <tbody>
             {records.map((row) => (
-              <tr key={row.id} className="table-row">
-                <td className="px-4 py-3">{row.work_date}</td>
-                <td className="px-4 py-3">{row.employee_name || `#${row.employee_id}`}</td>
-                <td className="px-4 py-3">{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
-                <td className="px-4 py-3">{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
-                <td className="px-4 py-3">{row.hours_label || "—"}</td>
-                <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
-                <td className="px-4 py-3">
-                  <button type="button" className="tap-target text-xs text-brand" onClick={() => { setSaved(null); setEditing(row); }}>Correct</button>
-                </td>
-              </tr>
+              <Fragment key={row.id}>
+                <tr className="table-row">
+                  <td className="px-4 py-3">{row.work_date}</td>
+                  <td className="px-4 py-3">{row.employee_name || `#${row.employee_id}`}</td>
+                  <td className="px-4 py-3">{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
+                  <td className="px-4 py-3">{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
+                  <td className="px-4 py-3">{row.hours_label || "—"}</td>
+                  <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
+                  <td className="px-4 py-3">
+                    <button
+                      type="button"
+                      className="tap-target text-xs text-brand"
+                      aria-pressed={editing?.source === "table" && editing.record.id === row.id}
+                      onClick={() => {
+                        setSaved(null);
+                        setEditing(editing?.source === "table" && editing.record.id === row.id ? null : { source: "table", record: row });
+                      }}
+                    >
+                      Correct
+                    </button>
+                  </td>
+                </tr>
+                {editing?.source === "table" && editing.record.id === row.id ? (
+                  <tr>
+                    <td colSpan={7} className="bg-[#f4f8fb] px-4 py-3">
+                      <RecordCheckout key={row.id} record={row} onSaved={afterSave} onCancel={() => setEditing(null)} />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
             ))}
           </tbody>
         </DataTable>

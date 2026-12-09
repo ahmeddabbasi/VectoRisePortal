@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { parseInstant } from "@/lib/time";
 
@@ -18,24 +18,32 @@ export type CorrectionRecord = {
   status?: string | null;
 };
 
-function clock(value: string | null | undefined, fallback: string) {
+function clock(value: string | null | undefined) {
   const date = parseInstant(value || null);
-  if (!date) return fallback;
+  if (!date) return "";
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: "Asia/Karachi",
     hour: "2-digit",
     minute: "2-digit",
     hourCycle: "h23",
   }).formatToParts(date);
-  const hour = parts.find((part) => part.type === "hour")?.value || "00";
+  let hour = parts.find((part) => part.type === "hour")?.value || "00";
   const minute = parts.find((part) => part.type === "minute")?.value || "00";
+  if (hour === "24") hour = "00";
   return `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
 }
 
-function endClock(record: CorrectionRecord) {
-  if (record.scheduled_end_time && /^\d{2}:\d{2}/.test(record.scheduled_end_time)) return record.scheduled_end_time.slice(0, 5);
-  const match = (record.shift || "").match(/(\d{2}:\d{2})\s*$/);
-  return match?.[1] || "17:00";
+function shiftClock(record: CorrectionRecord, which: "start" | "end") {
+  if (which === "end" && record.scheduled_end_time && /^\d{2}:\d{2}/.test(record.scheduled_end_time)) {
+    return record.scheduled_end_time.slice(0, 5);
+  }
+  const match = (record.shift || "").match(/(\d{2}:\d{2}).*?(\d{2}:\d{2})/);
+  if (match) return which === "start" ? match[1] : match[2];
+  return which === "start" ? "09:00" : "17:00";
+}
+
+function knownStatus(status: string | null | undefined) {
+  return STATUSES.includes(status || "") ? status! : "incomplete";
 }
 
 export function RecordCheckout({
@@ -47,14 +55,19 @@ export function RecordCheckout({
   onSaved: () => void;
   onCancel: () => void;
 }) {
-  const hasCheckIn = Boolean(record.check_in_at);
-  const missing = hasCheckIn && !record.check_out_at;
-  const [checkIn, setCheckIn] = useState(clock(record.check_in_at, "09:00"));
-  const [checkOut, setCheckOut] = useState(record.check_out_at ? clock(record.check_out_at, endClock(record)) : endClock(record));
-  const [status, setStatus] = useState(missing ? "on_time" : record.status || "on_time");
+  const missing = Boolean(record.check_in_at && !record.check_out_at);
+  const panel = useRef<HTMLDivElement>(null);
+  const [checkIn, setCheckIn] = useState(clock(record.check_in_at));
+  const [checkOut, setCheckOut] = useState(record.check_out_at ? clock(record.check_out_at) : missing ? shiftClock(record, "end") : "");
+  const [status, setStatus] = useState(knownStatus(record.status));
+  const [statusTouched, setStatusTouched] = useState(false);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    panel.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [record.id]);
 
   async function save() {
     const trimmed = reason.trim();
@@ -62,17 +75,24 @@ export function RecordCheckout({
       setError("A reason is required.");
       return;
     }
-    if (hasCheckIn && !/^\d{2}:\d{2}$/.test(checkOut)) {
-      setError("Enter a check-out time.");
+    const inOk = /^\d{2}:\d{2}$/.test(checkIn);
+    const outOk = /^\d{2}:\d{2}$/.test(checkOut);
+    if (inOk !== outOk) {
+      setError(inOk ? "Enter a check-out time." : "Enter a check-in time.");
       return;
     }
+    if (inOk && outOk && checkOut <= checkIn) {
+      setError("Check-out must be after check-in.");
+      return;
+    }
+    const derive = inOk && outOk && !statusTouched && (status === "incomplete" || status === "absent");
     setBusy(true);
     setError(null);
     try {
       await api.correctAttendance(record.id, {
-        check_in_at: hasCheckIn ? `${record.work_date}T${checkIn}:00+05:00` : null,
-        check_out_at: hasCheckIn ? `${record.work_date}T${checkOut}:00+05:00` : null,
-        status,
+        check_in_at: inOk ? `${record.work_date}T${checkIn}:00+05:00` : null,
+        check_out_at: outOk ? `${record.work_date}T${checkOut}:00+05:00` : null,
+        status: derive ? null : status,
         reason: trimmed,
       });
       window.dispatchEvent(new Event("attendance-corrected"));
@@ -84,29 +104,37 @@ export function RecordCheckout({
     }
   }
 
+  const schedule = record.scheduled_label || (record.shift ? `Shift ${record.shift}` : "");
+
   return (
-    <div className="card space-y-4 p-6">
+    <div ref={panel} className="card space-y-4 p-6">
       <h2 className="font-display text-lg">Correct attendance — {record.employee_name || "Employee"}</h2>
       <p className="text-sm text-muted-foreground">
-        {[record.work_date, record.scheduled_label || (record.shift ? `Shift ${record.shift}` : null)].filter(Boolean).join(" · ")}. Times are Pakistan time.
+        {[record.work_date, schedule].filter(Boolean).join(" · ")}. Times are Pakistan time.
       </p>
       {missing ? (
         <p className="text-sm text-red-700">
           {record.work_date} has no check-out, so this employee cannot check in until one is recorded.
         </p>
       ) : null}
-      {hasCheckIn ? (
-        <div className="grid gap-3 md:grid-cols-2">
-          <label className="text-sm">Check-in
-            <input className="input mt-1" type="time" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} />
-          </label>
-          <label className="text-sm">Check-out
-            <input className="input mt-1" type="time" value={checkOut} onChange={(event) => setCheckOut(event.target.value)} required />
-          </label>
-        </div>
-      ) : null}
+      <div className="grid gap-3 md:grid-cols-2">
+        <label className="text-sm">Check-in
+          <input className="input mt-1" type="time" value={checkIn} onChange={(event) => setCheckIn(event.target.value)} />
+        </label>
+        <label className="text-sm">Check-out
+          <input className="input mt-1" type="time" value={checkOut} onChange={(event) => setCheckOut(event.target.value)} />
+        </label>
+      </div>
+      <p className="text-sm text-muted-foreground">Enter both times to record the day. Leave both blank to change only the status.</p>
       <label className="block text-sm">Status
-        <select className="input mt-1" value={status} onChange={(event) => setStatus(event.target.value)}>
+        <select
+          className="input mt-1"
+          value={status}
+          onChange={(event) => {
+            setStatus(event.target.value);
+            setStatusTouched(true);
+          }}
+        >
           {STATUSES.map((item) => <option key={item} value={item}>{item.replaceAll("_", " ")}</option>)}
         </select>
       </label>

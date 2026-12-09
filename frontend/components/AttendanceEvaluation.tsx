@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { RecordCheckout, type CorrectionRecord } from "@/components/RecordCheckout";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api, downloadCsv } from "@/lib/api";
@@ -240,11 +240,15 @@ export function AttendanceEvaluation({ team = false, employees = [], canCorrect 
               <span key={bucket}>{MARKS[bucket]} {LABELS[bucket]} {String(count)}</span>
             ))}
           </div>
-          {openId === person.employee_id ? <DayTable rows={person.days} canCorrect={canCorrect} correctingId={correcting?.id ?? null} onCorrect={setCorrecting} /> : null}
-          {canCorrect && correcting && person.days.some((row: { id: number }) => row.id === correcting.id) ? (
-            <div className="mt-4">
-              <RecordCheckout record={correcting} onSaved={() => setCorrecting(null)} onCancel={() => setCorrecting(null)} />
-            </div>
+          {openId === person.employee_id ? (
+            <DayTable
+              rows={person.days}
+              canCorrect={canCorrect}
+              correctingId={correcting?.id ?? null}
+              onCorrect={setCorrecting}
+              onSaved={() => setCorrecting(null)}
+              onCancel={() => setCorrecting(null)}
+            />
           ) : null}
         </article>
       )) : null}
@@ -252,12 +256,14 @@ export function AttendanceEvaluation({ team = false, employees = [], canCorrect 
         <section key={day.work_date} className="card p-4">
           <h2 className="font-medium">{day.work_date}</h2>
           <p className="mt-1 text-xs text-muted-foreground">{Object.entries(day.counts).filter(([, count]) => Number(count) > 0).map(([bucket, count]) => `${MARKS[bucket]} ${LABELS[bucket]} ${count}`).join(" · ") || "No records"}</p>
-          <DayTable rows={day.records} canCorrect={canCorrect} correctingId={correcting?.id ?? null} onCorrect={setCorrecting} />
-          {canCorrect && correcting && day.records.some((row: { id: number }) => row.id === correcting.id) ? (
-            <div className="mt-4">
-              <RecordCheckout record={correcting} onSaved={() => setCorrecting(null)} onCancel={() => setCorrecting(null)} />
-            </div>
-          ) : null}
+          <DayTable
+            rows={day.records}
+            canCorrect={canCorrect}
+            correctingId={correcting?.id ?? null}
+            onCorrect={setCorrecting}
+            onSaved={() => setCorrecting(null)}
+            onCancel={() => setCorrecting(null)}
+          />
         </section>
       )) : null}
       {active && active.pages > 1 ? (
@@ -276,11 +282,15 @@ function DayTable({
   canCorrect = false,
   correctingId = null,
   onCorrect,
+  onSaved,
+  onCancel,
 }: {
   rows: any[];
   canCorrect?: boolean;
   correctingId?: number | null;
   onCorrect?: (row: CorrectionRecord) => void;
+  onSaved?: () => void;
+  onCancel?: () => void;
 }) {
   return (
     <div className="mt-3 overflow-x-auto">
@@ -293,22 +303,36 @@ function DayTable({
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={row.id} className="border-t border-[#cfdce7]">
-              <td className="py-2">{row.work_date}</td>
-              <td>{row.shift || "—"}</td>
-              <td>{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
-              <td>{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
-              <td>{hours(row.worked_minutes)}</td>
-              <td><StatusLine bucket={row.bucket} /></td>
-              <td>{row.minutes_late ? `${row.minutes_late}m late` : row.minutes_short ? `${row.minutes_short}m short` : "—"}</td>
-              {canCorrect ? (
-                <td>
-                  {row.check_in_at && !row.check_out_at ? (
-                    <button type="button" className="text-xs font-semibold text-brand" aria-pressed={correctingId === row.id} onClick={() => onCorrect?.(row)}>Correct</button>
-                  ) : null}
-                </td>
+            <Fragment key={row.id}>
+              <tr className="border-t border-[#cfdce7]">
+                <td className="py-2">{row.work_date}</td>
+                <td>{row.shift || "—"}</td>
+                <td>{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
+                <td>{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
+                <td>{hours(row.worked_minutes)}</td>
+                <td><StatusLine bucket={row.bucket} /></td>
+                <td>{row.minutes_late ? `${row.minutes_late}m late` : row.minutes_short ? `${row.minutes_short}m short` : "—"}</td>
+                {canCorrect ? (
+                  <td>
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-brand"
+                      aria-pressed={correctingId === row.id}
+                      onClick={() => (correctingId === row.id ? onCancel?.() : onCorrect?.(row))}
+                    >
+                      Correct
+                    </button>
+                  </td>
+                ) : null}
+              </tr>
+              {canCorrect && correctingId === row.id ? (
+                <tr>
+                  <td colSpan={8} className="bg-[#f4f8fb] py-3">
+                    <RecordCheckout key={row.id} record={row} onSaved={() => onSaved?.()} onCancel={() => onCancel?.()} />
+                  </td>
+                </tr>
               ) : null}
-            </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
