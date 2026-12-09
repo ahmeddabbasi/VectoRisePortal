@@ -1,6 +1,6 @@
 "use client";
 
-import { ScheduleReview } from "@/app/admin/schedule-review/page";
+import { ScheduleReview } from "@/components/ScheduleReview";
 
 export default function EmployeeScheduleReviewPage() {
   return <ScheduleReview eyebrow="Team" />;
