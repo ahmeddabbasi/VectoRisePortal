@@ -17,20 +17,27 @@ export function useApiQuery<T>(
   const { revalidate = true } = options;
   const initialData = initial();
   const hadInitial = useRef(initialData !== null);
-  const [data, setData] = useState<T | null>(initialData);
+  const [data, setState] = useState<T | null>(initialData);
   const [loading, setLoading] = useState(!hadInitial.current);
   const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+
+  function setData(value: T | null) {
+    generation.current += 1;
+    setState(value);
+  }
 
   useEffect(() => {
     if (!revalidate && hadInitial.current) return;
 
     let active = true;
+    const mine = ++generation.current;
     if (!hadInitial.current) setLoading(true);
 
     fetcher()
       .then((result) => {
-        if (!active) return;
-        setData(result);
+        if (!active || mine !== generation.current) return;
+        setState(result);
         setError(null);
         hadInitial.current = true;
       })

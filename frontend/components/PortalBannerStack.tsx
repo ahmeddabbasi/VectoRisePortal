@@ -19,6 +19,8 @@ export function PortalBannerStack({ profile = false, tracking = false }: { profi
   const [ackError, setAckError] = useState<string | null>(null);
   const [learnMore, setLearnMore] = useState(false);
   const showAck = tracking && user?.presence_acknowledged === false && !ackHidden;
+  const [needsEmail, setNeedsEmail] = useState(false);
+  const [emailDialog, setEmailDialog] = useState(false);
 
   useEffect(() => {
     if (!profile) return;
@@ -45,15 +47,41 @@ export function PortalBannerStack({ profile = false, tracking = false }: { profi
     };
   }, [profile, pathname]);
 
+  useEffect(() => {
+    let active = true;
+    api.notificationEmail()
+      .then((row) => {
+        if (!active) return;
+        const missing = user?.role === "admin" && !row?.verified;
+        setNeedsEmail(missing);
+        if (missing && user?.role === "admin" && !sessionStorage.getItem("portal-email-prompt")) {
+          sessionStorage.setItem("portal-email-prompt", "1");
+          setEmailDialog(true);
+        }
+      })
+      .catch(() => undefined);
+    const refresh = () => {
+      api.notificationEmail().then((row) => setNeedsEmail(user?.role === "admin" && !row?.verified)).catch(() => undefined);
+    };
+    window.addEventListener("notification-email-changed", refresh);
+    return () => {
+      active = false;
+      window.removeEventListener("notification-email-changed", refresh);
+    };
+  }, [user?.role, pathname]);
+
   const profileText =
     gap === "email"
       ? "Add your email in settings. Portal notifications are sent to the email you save."
       : gap === "phone"
         ? "Add your phone number in settings to complete your profile."
         : "Complete your profile. Add your email and phone number in settings.";
-  const showProfile = !showAck && Boolean(profile && gap && !pathname.startsWith("/employee/profile"));
-  const showPush = !showAck && !showProfile && Boolean(push.bannerOpen && push.state && push.facts);
-  const open = showAck || showProfile || showPush;
+  const settingsPath = user?.role === "admin" ? "/admin/settings#notification-email" : "/employee/profile#notification-email";
+  const showProfile = Boolean(profile && gap && !pathname.startsWith("/employee/profile"));
+  const showEmail = !showProfile && needsEmail && !pathname.includes("settings") && !pathname.startsWith("/employee/profile");
+  const showPush = !showProfile && !showEmail && Boolean(push.bannerOpen && push.state && push.facts);
+  const showTracking = !showProfile && !showEmail && !showPush && showAck;
+  const open = showProfile || showEmail || showPush || showTracking;
 
   function acknowledge() {
     if (ackBusy) return;
@@ -75,11 +103,17 @@ export function PortalBannerStack({ profile = false, tracking = false }: { profi
     <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
       <div className="overflow-hidden">
         <div className="px-4 pb-1 pt-3 sm:px-5 md:px-10 lg:px-12">
-          {showAck ? (
+          {showEmail && !emailDialog ? (
+            <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Notification email">
+              <p className="min-w-0 flex-1 text-sm leading-5 text-[#0f1c2e]">Add a verified notification email so portal updates can reach you. You can keep using the portal.</p>
+              <a href={settingsPath} className="btn-primary shrink-0 text-center text-sm">Add email</a>
+            </div>
+          ) : null}
+          {showTracking ? (
             <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Activity tracking">
               <div className="min-w-0 flex-1">
                 <p className="text-sm leading-5 text-[#0f1c2e]">We track your activity in this portal during work hours.</p>
-                {learnMore ? <p className="mt-1 text-xs text-muted-foreground">While the portal is open, it records whether you are active, idle, or away from the tab. It does not read what you type, and it does not take screenshots.</p> : null}
+                {learnMore ? <p className="mt-1 text-xs text-muted-foreground">While you are checked in, the portal records whether you are active, idle, or away. On Chrome and Edge it can use system activity detection. It does not read what you type, and it does not take screenshots. Keep this tab open while you are checked in.</p> : null}
                 {ackError ? <p className="mt-1 text-xs text-muted-foreground">{ackError}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -92,6 +126,15 @@ export function PortalBannerStack({ profile = false, tracking = false }: { profi
             <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Complete profile">
               <p className="min-w-0 flex-1 text-sm leading-5 text-[#0f1c2e]">{profileText}</p>
               <a href="/employee/profile" className="btn-primary shrink-0 text-center text-sm">Complete profile</a>
+            </div>
+          ) : null}
+          {showEmail && emailDialog ? (
+            <div className="mt-3 flex min-h-14 flex-col gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3" role="dialog" aria-label="Add a notification email">
+              <p className="text-sm text-[#0f1c2e]">Add a notification email in settings. This stays until the address is verified and does not block the portal.</p>
+              <div className="flex gap-2">
+                <a href={settingsPath} className="btn-primary text-sm">Open settings</a>
+                <button type="button" className="btn-secondary" onClick={() => setEmailDialog(false)}>Not now</button>
+              </div>
             </div>
           ) : null}
           {showPush && push.state && push.facts ? (

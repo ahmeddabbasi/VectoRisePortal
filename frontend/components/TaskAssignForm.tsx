@@ -12,7 +12,7 @@ const TYPES = [
 ];
 const MAX_FILES = 5;
 const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = ".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const ACCEPT = ".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,application/pdf,application/msword,image/jpeg,image/png,image/webp";
 
 type Fields = {
   title: string;
@@ -53,8 +53,8 @@ function problems(fields: Fields, files: File[], requireAssignee: boolean) {
   if (files.length > MAX_FILES) errors.files = `Attach up to ${MAX_FILES} files`;
   const tooBig = files.find((file) => file.size > MAX_BYTES);
   if (tooBig) errors.files = `${tooBig.name} is larger than 10 MB`;
-  const badType = files.find((file) => !/\.(pdf|doc|docx)$/i.test(file.name));
-  if (badType) errors.files = `${badType.name} must be a PDF, DOC, or DOCX`;
+  const badType = files.find((file) => !/\.(pdf|doc|docx|jpg|jpeg|png|webp)$/i.test(file.name));
+  if (badType) errors.files = `${badType.name} must be a PDF, DOC, DOCX, JPG, or PNG`;
   return errors;
 }
 
@@ -253,7 +253,7 @@ export function TaskAssignForm({
               addFiles(Array.from(event.dataTransfer.files));
             }}
           >
-            <p className="text-sm">{mode === "self" ? "Attach a document to this task. PDF, DOC, or DOCX. Up to 5 files, 10 MB each." : "Instruction files for the assignee. PDF, DOC, or DOCX. Up to 5 files, 10 MB each."}</p>
+            <p className="text-sm">{mode === "self" ? "Attach a document or photo. PDF, DOC, DOCX, JPG, or PNG. Up to 5 files, 10 MB each." : "Instruction files for the assignee. PDF, DOC, DOCX, JPG, or PNG. Up to 5 files, 10 MB each."}</p>
             <p className="mt-1 text-xs text-muted-foreground">Drop files here or choose them. Word .doc files can contain macros. PDF or DOCX is safer.</p>
             <input
               ref={(node) => { refs.current.files = node; }}

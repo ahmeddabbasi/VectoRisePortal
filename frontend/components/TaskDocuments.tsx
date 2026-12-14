@@ -61,7 +61,7 @@ export function TaskDocuments({
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <FileGroup title="Instructions" rows={instructions} kind="instruction" enabled={uploadKinds.includes("instruction")} progress={progress} onUpload={upload} onRemove={remove} />
-      <FileGroup title="Supporting documents" rows={submissions} kind="submission" enabled={uploadKinds.includes("submission")} progress={progress} onUpload={upload} onRemove={remove} hint="Add a PDF, DOC, or DOCX that supports this task." />
+      <FileGroup title="Supporting documents" rows={submissions} kind="submission" enabled={uploadKinds.includes("submission")} progress={progress} onUpload={upload} onRemove={remove} hint="Add a PDF, DOC, DOCX, JPG, or PNG." />
       {error ? <p className="text-sm text-red-600 md:col-span-2">{error}</p> : null}
     </div>
   );
@@ -96,19 +96,19 @@ function FileGroup({
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => {
             event.preventDefault();
-            const file = event.dataTransfer.files?.[0];
-            if (file) onUpload(kind, file);
+            Array.from(event.dataTransfer.files || []).forEach((file) => onUpload(kind, file));
           }}
         >
-          Drop a PDF, DOC, or DOCX here, or choose a file. 10 MB maximum.
+          Drop a PDF, DOC, DOCX, or photo here, or choose a file. 10 MB maximum.
           <input
             className="mt-2 block w-full text-sm"
             type="file"
-            accept=".pdf,.doc,.docx,application/pdf,application/msword"
+            multiple
+            accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp,application/pdf"
             onChange={(event) => {
-              const file = event.target.files?.[0];
+              const files = Array.from(event.target.files || []);
               event.target.value = "";
-              if (file) onUpload(kind, file);
+              files.forEach((file) => onUpload(kind, file));
             }}
           />
           {progress != null ? <span className="mt-2 block text-xs text-muted-foreground">Uploading {progress}%</span> : null}

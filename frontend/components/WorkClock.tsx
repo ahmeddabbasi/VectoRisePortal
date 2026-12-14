@@ -7,8 +7,15 @@ const STATUS: Record<string, string> = {
   idle: "◐ Idle",
   on_break: "– On break",
   no_signal: "? No signal",
+  unverified: "○ Unverified",
   checked_out: "○ Checked out",
   not_working: "○ Not working",
+};
+
+const SOURCE: Record<string, string> = {
+  system: "system activity",
+  portal: "portal activity",
+  unverified: "unverified",
 };
 
 function clock(seconds: number) {
@@ -28,7 +35,9 @@ export function WorkClock({ presence }: { presence: any }) {
   if (!presence) return null;
   const anchor = presence.anchor_at ? Date.parse(presence.anchor_at) : now;
   const elapsed = Math.max(0, Math.floor((now - anchor) / 1000));
-  const worked = presence.worked_seconds + (presence.status === "working" ? elapsed : 0);
+  const unverifiedLive = (presence.unverified_seconds || 0) + (presence.status === "unverified" ? elapsed : 0);
+  const unverifiedCounted = Math.min(unverifiedLive, presence.unverified_cap_seconds || unverifiedLive);
+  const worked = presence.worked_seconds + (presence.status === "working" ? elapsed : 0) + unverifiedCounted;
   const idle = presence.idle_seconds + (presence.status === "idle" ? elapsed : 0);
   const brk = presence.break_seconds + (presence.status === "on_break" ? elapsed : 0);
   const scheduled = presence.scheduled_seconds || 0;
@@ -37,6 +46,8 @@ export function WorkClock({ presence }: { presence: any }) {
       <div>
         <p className="text-xs text-muted-foreground">Status</p>
         <p className="font-medium">{STATUS[presence.status] || presence.status}</p>
+        {presence.activity_source ? <p className="text-xs text-muted-foreground">Source: {SOURCE[presence.activity_source] || presence.activity_source}</p> : null}
+        {unverifiedLive > 0 ? <p className="text-xs text-muted-foreground">Unverified {clock(unverifiedLive)}{unverifiedLive > unverifiedCounted ? " · extra time pending review" : ""}</p> : null}
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Worked today</p>

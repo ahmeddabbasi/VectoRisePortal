@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { NotificationEmail } from "@/components/NotificationEmail";
 import { PageHeader } from "@/components/PageHeader";
 import { PushPrompt } from "@/components/PushPrompt";
 import { api } from "@/lib/api";
@@ -75,6 +76,7 @@ export default function AdminWorkforceSettingsPage() {
     <div className="space-y-8">
       <PageHeader eyebrow="Admin" title="Workforce Settings" description="Configure grace periods, working hours, penalties, and performance weights." />
       <PushPrompt settings />
+      <NotificationEmail admin />
       {message ? <p className="text-sm text-brand">{message}</p> : null}
       <div className="card space-y-4 p-6">
         {Object.entries(settings).filter(([key]) => key !== "daily_jobs_last_pkt_date").map(([key, value]) => (

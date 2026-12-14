@@ -24,6 +24,9 @@ export default function AdminAttendancePage() {
   const summary = data?.summary;
   const records = data?.records ?? [];
   const openCheckouts = records.filter((row) => row.check_in_at && !row.check_out_at);
+  const lateCheckouts = records.filter((row) => row.late_checkout);
+  const shown = lateOnly ? lateCheckouts : records;
+  const [lateOnly, setLateOnly] = useState(false);
   const [editing, setEditing] = useState<{ source: "open" | "table"; record: CorrectionRecord } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -54,7 +57,7 @@ export default function AdminAttendancePage() {
       {openCheckouts.length ? (
         <section className="card space-y-3 p-6">
           <h2 className="font-display text-lg">Open check-outs</h2>
-          <p className="text-sm text-muted-foreground">These days have a check-in and no check-out. The employee cannot check in again until a check-out is recorded.</p>
+          <p className="text-sm text-muted-foreground">These days have a check-in and no check-out. The employee sees Check out until this is closed.</p>
           <ul className="space-y-2">
             {openCheckouts.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#cfdce7] px-3 py-2">
@@ -79,6 +82,11 @@ export default function AdminAttendancePage() {
           { label: "Missing Checkout", value: summary.missing_checkout },
         ]} />
       ) : null}
+      <div className="flex items-center gap-3">
+        <button type="button" className="btn-secondary" aria-pressed={lateOnly} onClick={() => setLateOnly((current) => !current)}>
+          Late check-outs {lateCheckouts.length ? `(${lateCheckouts.length})` : ""}
+        </button>
+      </div>
       <DataTable>
           <thead className="table-head">
             <tr>
@@ -92,7 +100,7 @@ export default function AdminAttendancePage() {
             </tr>
           </thead>
           <tbody>
-            {records.map((row) => (
+            {shown.map((row) => (
               <Fragment key={row.id}>
                 <tr className="table-row">
                   <td className="px-4 py-3">{row.work_date}</td>
@@ -100,7 +108,24 @@ export default function AdminAttendancePage() {
                   <td className="px-4 py-3">{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
                   <td className="px-4 py-3">{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
                   <td className="px-4 py-3">{row.hours_label || "—"}</td>
-                  <td className="px-4 py-3"><StatusBadge status={row.status} /></td>
+                  <td className="px-4 py-3">
+                    <StatusBadge status={row.status} />
+                    {row.late_checkout ? <span className="ml-2 text-xs">Late check-out{row.review_status ? ` · ${row.review_status}` : ""}{row.unverified_minutes ? ` · ${row.unverified_minutes} min pending review` : ""}</span> : null}
+                    {row.late_checkout && row.review_status === "pending" ? (
+                      <button
+                        type="button"
+                        className="ml-2 text-xs text-brand"
+                        onClick={async () => {
+                          const reason = window.prompt("Reason for accepting the extra time");
+                          if (!reason || !reason.trim()) return;
+                          await api.reviewLateCheckout(row.id, { action: "accept", reason: reason.trim() });
+                          window.dispatchEvent(new Event("attendance-corrected"));
+                        }}
+                      >
+                        Accept extra
+                      </button>
+                    ) : null}
+                  </td>
                   <td className="px-4 py-3">
                     <button
                       type="button"

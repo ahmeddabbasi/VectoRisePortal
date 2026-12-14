@@ -448,7 +448,7 @@ export const api = {
   runDailyJobs: () => post<any>("/api/hrm/jobs/daily"),
 
   employeeDashboard: () => fetchJson<any>("/api/employee/dashboard"),
-  presenceHeartbeat: (body: { activity: boolean; visibility: string }) =>
+  presenceHeartbeat: (body: { activity: boolean; visibility: string; source?: string; screen?: string }) =>
     fetchJson<any>("/api/employee/presence/heartbeat", { method: "POST", body: JSON.stringify(body) }),
   presenceBreak: (action: "start" | "end") => post<any>(`/api/employee/presence/break/${action}`),
   acknowledgePresence: () => post<any>("/api/employee/presence/acknowledge"),
@@ -599,13 +599,22 @@ export const api = {
   employeeAttendance: () => fetchJson<any[]>("/api/employee/attendance"),
   checkIn: () => post<any>("/api/employee/attendance/check-in"),
   checkOut: () => post<any>("/api/employee/attendance/check-out"),
+  reviewLateCheckout: (id: number, data: { action: string; reason: string; minutes?: number }) =>
+    put<any>(`/api/hrm/attendance/${id}/review`, data),
   weeklySchedule: (fresh = false) => fetchJson<any>("/api/employee/weekly-schedule", {}, true, { fresh }),
   submitWeeklySchedule: (data: Record<string, unknown>) => post<any>("/api/employee/weekly-schedule", data),
   withdrawWeeklySchedule: (id: number) => post<any>(`/api/employee/weekly-schedule/${id}/withdraw`),
   readWeeklySchedule: (employeeId: number) => fetchJson<any>(`/api/employee/weekly-schedule/read/${employeeId}`),
   weeklyList: (path: string, fresh = false) => fetchJson<any>(path, {}, true, { fresh }),
   weeklyQueue: () => fetchJson<any>("/api/hrm/weekly-schedules?status=pending&page_size=1"),
+  notificationEmail: () => fetchJson<any>("/api/account/notification-email"),
+  requestNotificationEmail: (email: string) => post<any>("/api/account/notification-email/request", { email }),
+  confirmNotificationEmail: (code: string) => post<any>("/api/account/notification-email/confirm", { code }),
+  saveNotificationPrefs: (categories: string[]) => put<any>("/api/account/notification-email/preferences", { categories }),
+  testNotificationEmail: () => post<any>("/api/account/notification-email/test"),
+  notificationEmailLog: () => fetchJson<any[]>("/api/account/notification-email/log"),
   missingSchedules: () => fetchJson<any>("/api/hrm/weekly-schedules/missing"),
+  setEmployeeSchedule: (data: Record<string, unknown>) => post<any>("/api/hrm/weekly-schedules/admin-edit", data),
   remindSchedules: () => post<any>("/api/hrm/weekly-schedules/remind"),
   schedulePreview: () => fetchJson<any>("/api/hrm/weekly-schedules/default-preview"),
   createDefaultSchedules: () => post<any>("/api/hrm/weekly-schedules/default-create", { confirm: true }),

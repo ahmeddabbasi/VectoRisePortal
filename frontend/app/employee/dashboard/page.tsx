@@ -38,6 +38,15 @@ export default function EmployeeDashboardPage() {
     setLoading(true);
     setAlert(null);
     try {
+      window.dispatchEvent(new Event("portal-request-activity"));
+      if (data) {
+        setData({
+          ...data,
+          is_checked_in: true,
+          checkout_block: null,
+          presence: { ...(data.presence || {}), status: "working", anchor_at: new Date().toISOString() },
+        });
+      }
       const result = await api.checkIn();
       const refreshed = await api.employeeDashboard();
       setData(refreshed);

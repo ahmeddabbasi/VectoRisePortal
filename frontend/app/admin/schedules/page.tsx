@@ -36,6 +36,9 @@ export default function AdminSchedulesPage() {
   const [selected, setSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState<number | "bulk" | null>(null);
   const [overlay, setOverlay] = useState<any | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [shiftStart, setShiftStart] = useState("09:00");
+  const [shiftEnd, setShiftEnd] = useState("17:00");
   const path = listPath(status, search, week, page);
   const query = useQuery<any>(path, (fresh) => api.weeklyList(path, fresh));
   const queue = overlay || query.data;
@@ -242,8 +245,43 @@ export default function AdminSchedulesPage() {
         <section className="card space-y-3 p-6">
           <h2 className="font-display text-lg">No schedule for the week of {missing.week_start}</h2>
           <p className="text-sm text-muted-foreground">{missing.employees.length} employees have neither a submission nor an approval.</p>
-          <ul className="space-y-1 text-sm">
-            {missing.employees.map((person: any) => <li key={person.employee_id}>{person.name}</li>)}
+          <ul className="space-y-2 text-sm">
+            {missing.employees.map((person: any) => (
+              <li key={person.employee_id} className="flex flex-wrap items-center gap-2">
+                <span>{person.name}</span>
+                <button type="button" className="btn-secondary" onClick={() => setEditing(person.employee_id)}>Set schedule</button>
+                {editing === person.employee_id ? (
+                  <>
+                    <input className="input" type="time" value={shiftStart} onChange={(event) => setShiftStart(event.target.value)} />
+                    <input className="input" type="time" value={shiftEnd} onChange={(event) => setShiftEnd(event.target.value)} />
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      onClick={async () => {
+                        const [year, month, day] = missing.week_start.split("-").map(Number);
+                        const days = Array.from({ length: 7 }, (_, index) => {
+                          const date = new Date(Date.UTC(year, month - 1, day + index));
+                          const work_date = date.toISOString().slice(0, 10);
+                          const working = index < 5;
+                          return { work_date, is_working_day: working, start_time: working ? shiftStart : null, end_time: working ? shiftEnd : null };
+                        });
+                        await api.setEmployeeSchedule({
+                          employee_id: person.employee_id,
+                          week_start: missing.week_start,
+                          days,
+                          note: "Set by an admin after the Sunday deadline",
+                        });
+                        setEditing(null);
+                        setMissing(await api.missingSchedules());
+                        setMessage(`Schedule saved for ${person.name}.`);
+                      }}
+                    >
+                      Save
+                    </button>
+                  </>
+                ) : null}
+              </li>
+            ))}
           </ul>
           <button type="button" className="btn-secondary" onClick={async () => { const result = await api.remindSchedules(); setMessage(`Reminder sent to ${result.sent} people.`); }}>Send reminder</button>
         </section>
