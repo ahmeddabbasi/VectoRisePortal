@@ -448,8 +448,9 @@ export const api = {
   runDailyJobs: () => post<any>("/api/hrm/jobs/daily"),
 
   employeeDashboard: () => fetchJson<any>("/api/employee/dashboard"),
-  presenceHeartbeat: (body: { activity: boolean; visibility: string; source?: string; screen?: string }) =>
-    fetchJson<any>("/api/employee/presence/heartbeat", { method: "POST", body: JSON.stringify(body) }),
+  presenceEngage: (body: { visible: boolean; focused: boolean; interacted: boolean }) =>
+    fetchJson<any>("/api/employee/presence/engage", { method: "POST", body: JSON.stringify(body) }),
+  presenceNow: () => fetchJson<any>("/api/employee/presence"),
   presenceBreak: (action: "start" | "end") => post<any>(`/api/employee/presence/break/${action}`),
   acknowledgePresence: () => post<any>("/api/employee/presence/acknowledge"),
   attendanceCharts: (params: Record<string, string | undefined>) => fetchJson<any>(`/api/attendance/charts${qs(params)}`),

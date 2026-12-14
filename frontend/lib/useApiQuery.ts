@@ -22,7 +22,7 @@ export function useApiQuery<T>(
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
 
-  function setData(value: T | null) {
+  function setData(value: T | null | ((current: T | null) => T | null)) {
     generation.current += 1;
     setState(value);
   }

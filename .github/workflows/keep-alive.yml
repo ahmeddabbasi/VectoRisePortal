@@ -2,7 +2,8 @@ name: Keep API awake
 
 on:
   schedule:
-    # The free instance sleeps after 15 minutes without a request.
+    # GitHub may start this a few minutes late. It is the backstop for a service that is already asleep.
+    # Turn on GitHub email for failed Actions so a missed health check reaches you.
     - cron: "*/10 * * * *"
   workflow_dispatch:
 

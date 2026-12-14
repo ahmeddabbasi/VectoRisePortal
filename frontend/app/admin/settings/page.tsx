@@ -46,8 +46,11 @@ const SETTING_LABELS: Record<string, string> = {
   project_remind_lead: "Remind the team lead (true or false)",
   document_max_mb: "Maximum task document size in MB",
   document_max_per_kind: "Maximum files of each kind on one task",
-  idle_threshold_minutes: "Minutes without input before idle time starts",
-  idle_signal_gap_seconds: "Seconds without a heartbeat before the state is no signal",
+  engagement_window_minutes: "Minutes between portal visits before idle starts",
+  engagement_reminder_minutes: "Minutes without a visit before the reminder",
+  engagement_confirm_seconds: "Seconds a return must last before idle ends",
+  engagement_ping_seconds: "Minimum seconds between engagement pings",
+  engagement_tracking_enabled: "Idle tracking when the portal is not visited (true or false)",
   manual_break_minutes: "Manual break allowance per day, in minutes",
 };
 

@@ -26,11 +26,17 @@ export default function EmployeeDashboardPage() {
       if (document.visibilityState === "hidden") return;
       api.employeeDashboard().then(setData).catch(() => undefined);
     };
+    const onPresence = (event: Event) => {
+      const snapshot = (event as CustomEvent).detail;
+      setData((current: any) => current ? { ...current, presence: snapshot } : current);
+    };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("presence-snapshot", onPresence);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("presence-snapshot", onPresence);
     };
   }, [setData]);
 
@@ -38,7 +44,6 @@ export default function EmployeeDashboardPage() {
     setLoading(true);
     setAlert(null);
     try {
-      window.dispatchEvent(new Event("portal-request-activity"));
       if (data) {
         setData({
           ...data,
@@ -113,6 +118,10 @@ export default function EmployeeDashboardPage() {
             </div>
             {schedule ? <p className="mt-2 text-sm text-muted-foreground">{schedule} PKT</p> : null}
             {data.hours_label ? <p className="mt-1 text-sm">{data.hours_label}</p> : null}
+            {data.is_checked_in && data.presence?.status === "working" ? (
+              <p className="mt-1 text-sm text-muted-foreground">Next visit due in {Math.max(1, Math.ceil((data.presence.next_visit_seconds || 0) / 60))} min</p>
+            ) : null}
+            {data.is_checked_in ? <p className="mt-1 text-xs text-muted-foreground">Visiting the portal every {data.presence?.window_minutes || 45} minutes keeps your clock running.</p> : null}
             {data.checkout_block ? <p className="mt-2 text-sm text-red-700">{data.checkout_block.message}</p> : null}
           </div>
           <div className="flex gap-3">

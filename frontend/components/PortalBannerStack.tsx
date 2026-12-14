@@ -112,8 +112,8 @@ export function PortalBannerStack({ profile = false, tracking = false }: { profi
           {showTracking ? (
             <div className="flex min-h-14 flex-col items-stretch justify-between gap-3 rounded-2xl border border-[#0f1c2e]/10 bg-white px-4 py-3 sm:flex-row sm:items-center" role="region" aria-label="Activity tracking">
               <div className="min-w-0 flex-1">
-                <p className="text-sm leading-5 text-[#0f1c2e]">We track your activity in this portal during work hours.</p>
-                {learnMore ? <p className="mt-1 text-xs text-muted-foreground">While you are checked in, the portal records whether you are active, idle, or away. On Chrome and Edge it can use system activity detection. It does not read what you type, and it does not take screenshots. Keep this tab open while you are checked in.</p> : null}
+                <p className="text-sm leading-5 text-[#0f1c2e]">We track portal activity during work hours. Please visit the portal at least every 45 minutes.</p>
+                {learnMore ? <p className="mt-1 text-xs text-muted-foreground">We track portal activity during work hours. Please visit the portal at least every 45 minutes. It does not read what you type, and it does not take screenshots.</p> : null}
                 {ackError ? <p className="mt-1 text-xs text-muted-foreground">{ackError}</p> : null}
               </div>
               <div className="flex shrink-0 items-center gap-2">
