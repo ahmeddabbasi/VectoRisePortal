@@ -53,7 +53,7 @@ export function NotificationEmail({ admin = false }: { admin?: boolean }) {
                 type="checkbox"
                 checked={selected}
                 onChange={() => {
-                  const current = new Set(view?.categories || []);
+                  const current = new Set<string>(view?.categories || []);
                   if (selected) current.delete(category);
                   else current.add(category);
                   void saveCategories(Array.from(current));

@@ -23,12 +23,12 @@ export default function AdminAttendancePage() {
   );
   const summary = data?.summary;
   const records = data?.records ?? [];
-  const openCheckouts = records.filter((row) => row.check_in_at && !row.check_out_at);
-  const lateCheckouts = records.filter((row) => row.late_checkout);
-  const shown = lateOnly ? lateCheckouts : records;
   const [lateOnly, setLateOnly] = useState(false);
   const [editing, setEditing] = useState<{ source: "open" | "table"; record: CorrectionRecord } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const openCheckouts = records.filter((row) => row.check_in_at && !row.check_out_at);
+  const lateCheckouts = records.filter((row) => row.late_checkout);
+  const shown = lateOnly ? lateCheckouts : records;
 
   useEffect(() => {
     const refresh = () => {
