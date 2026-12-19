@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
+import { WorkTimeSummary } from "@/components/WorkTimeSummary";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { api, downloadCsv } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
@@ -26,7 +27,7 @@ export default function AdminEmployeeEvaluationsPage() {
   const employeeId = Number(params.employeeId);
   const { data, loading, error, retry } = useApiQuery(
     () => api.employeeEvaluations(employeeId),
-    () => null,
+    () => api.getCached(`/api/admin/evaluations/employee/${employeeId}`),
     [employeeId],
   );
   const [openId, setOpenId] = useState<number | null>(null);
@@ -186,6 +187,7 @@ function EvaluationCard({ evaluation, revisions }: { evaluation: any; revisions:
       {evaluation.improvements ? <p>Areas to improve: {evaluation.improvements}</p> : null}
       {evaluation.goals ? <p>Goals: {evaluation.goals}</p> : null}
       {evaluation.comments ? <p>Comments: {evaluation.comments}</p> : null}
+      <WorkTimeSummary summary={evaluation.work_time} stored={Boolean(evaluation.work_time)} />
       {evaluation.private_notes ? <p>Private notes: {evaluation.private_notes}</p> : null}
       {revisions.length ? (
         <ul className="mt-2 space-y-1 text-muted-foreground">

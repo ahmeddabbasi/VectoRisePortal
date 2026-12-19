@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { RecordCheckout, type CorrectionRecord } from "@/components/RecordCheckout";
 import { StatusBadge } from "@/components/StatusBadge";
-import { formatPktTime } from "@/lib/time";
+import { formatPktTime, formatPktTimeOnShift } from "@/lib/time";
 import { api } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
 
@@ -106,7 +106,7 @@ export default function AdminAttendancePage() {
                   <td className="px-4 py-3">{row.work_date}</td>
                   <td className="px-4 py-3">{row.employee_name || `#${row.employee_id}`}</td>
                   <td className="px-4 py-3">{row.check_in_at ? formatPktTime(row.check_in_at) : "—"}</td>
-                  <td className="px-4 py-3">{row.check_out_at ? formatPktTime(row.check_out_at) : "—"}</td>
+                  <td className="px-4 py-3">{row.check_out_at ? formatPktTimeOnShift(row.check_out_at, row.work_date) : "—"}</td>
                   <td className="px-4 py-3">{row.hours_label || "—"}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={row.status} />

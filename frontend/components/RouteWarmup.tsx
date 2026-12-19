@@ -8,6 +8,7 @@ export const ADMIN_ROUTES = [
   "/admin/employees",
   "/admin/departments",
   "/admin/attendance",
+  "/admin/time",
   "/admin/schedules",
   "/admin/schedule-review",
   "/admin/tasks",
@@ -28,6 +29,7 @@ export const ADMIN_ROUTES = [
 export const EMPLOYEE_ROUTES = [
   "/employee/dashboard",
   "/employee/attendance",
+  "/employee/time",
   "/employee/schedule",
   "/employee/schedule-review",
   "/employee/tasks",

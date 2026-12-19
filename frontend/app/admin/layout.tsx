@@ -5,13 +5,15 @@ import { PortalHeaderActions } from "@/components/PortalHeaderActions";
 import { PushSurfaces } from "@/components/PushSurfaces";
 import { ADMIN_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
 import { ActionToast } from "@/components/ActionToast";
+import { ViewMemory } from "@/components/ViewMemory";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard role="admin">
       <RouteWarmup routes={ADMIN_ROUTES} />
       <div className="flex min-h-screen flex-col lg:h-screen lg:overflow-hidden">
         <AdminSidebar />
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:ml-72 lg:overflow-y-auto">
+        <div data-portal-scroll className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:ml-72 lg:overflow-y-auto">
+          <ViewMemory />
           <div className="sticky top-0 z-40 hidden h-16 shrink-0 items-center justify-end px-4 pt-[env(safe-area-inset-top)] lg:flex lg:px-12">
             <PortalHeaderActions chatHref="/admin/chat" notificationsHref="/admin/notifications" />
           </div>

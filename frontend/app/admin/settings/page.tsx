@@ -56,6 +56,7 @@ const SETTING_LABELS: Record<string, string> = {
   engagement_ping_seconds: "Minimum seconds between engagement pings",
   engagement_tracking_enabled: "Idle tracking when the portal is not visited (true or false)",
   manual_break_minutes: "Manual break allowance per day, in minutes",
+  long_shift_review_hours: "Hours after which a shift is flagged for review",
 };
 
 export default function AdminWorkforceSettingsPage() {

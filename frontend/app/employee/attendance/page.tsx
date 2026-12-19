@@ -8,7 +8,7 @@ import { PageSkeleton } from "@/components/PageSkeleton";
 import { StatusBadge } from "@/components/StatusBadge";
 import { api } from "@/lib/api";
 import { useCachedQuery } from "@/lib/useApiQuery";
-import { formatPktTime } from "@/lib/time";
+import { formatPktTime, formatPktTimeOnShift } from "@/lib/time";
 
 export default function EmployeeAttendancePage() {
   const { user } = useAuth();
@@ -46,7 +46,7 @@ export default function EmployeeAttendancePage() {
               <tr key={r.id} className="table-row">
                 <td className="px-4 py-3">{r.work_date}</td>
                 <td className="px-4 py-3">{r.check_in_at ? formatPktTime(r.check_in_at) : "—"}</td>
-                <td className="px-4 py-3">{r.check_out_at ? formatPktTime(r.check_out_at) : "—"}</td>
+                <td className="px-4 py-3">{r.check_out_at ? formatPktTimeOnShift(r.check_out_at, r.work_date) : "—"}</td>
                 <td className="px-4 py-3">{r.hours_label || "—"}</td>
                 <td className="px-4 py-3">
                   <StatusBadge status={r.status} />

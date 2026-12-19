@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { AuthUser, clearAuth, getHomeRoute, getStoredAuth, getToken, storeAuth } from "@/lib/auth";
 import { API_URL, api, setOnUnauthorized } from "@/lib/api";
+import { clearViewMemory } from "@/lib/viewMemory.mjs";
 
 type AuthContextValue = {
   user: AuthUser | null;
@@ -31,6 +32,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     window.localStorage.removeItem("vectorise_push_endpoint");
     api.clearCache();
+    clearViewMemory();
     clearAuth();
     setUser(null);
     window.location.href = "/login";
@@ -50,6 +52,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setLoading(false);
     api.me()
       .then((me) => {
+        const current = getStoredAuth();
+        if (!current || current.token !== stored.token) return;
         const authUser: AuthUser = {
           email: me.email,
           role: me.role as AuthUser["role"],
@@ -88,8 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     storeAuth(authUser);
     setUser(authUser);
-    if (authUser.role === "admin") void api.adminDashboard().catch(() => undefined);
-    else void api.employeeDashboard().catch(() => undefined);
+    api.warmPortal(authUser.role, authUser.leads_team);
     return getHomeRoute(authUser.role);
   }, []);
 

@@ -6,13 +6,15 @@ import { PresenceTracker } from "@/components/PresenceTracker";
 import { PushSurfaces } from "@/components/PushSurfaces";
 import { EMPLOYEE_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
 import { ActionToast } from "@/components/ActionToast";
+import { ViewMemory } from "@/components/ViewMemory";
 export default function EmployeeLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard role="employee">
       <RouteWarmup routes={EMPLOYEE_ROUTES} />
       <div className="flex min-h-screen flex-col lg:h-screen lg:overflow-hidden">
         <EmployeeSidebar />
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:ml-64 lg:overflow-y-auto">
+        <div data-portal-scroll className="relative flex min-h-0 min-w-0 flex-1 flex-col lg:ml-64 lg:overflow-y-auto">
+          <ViewMemory />
           <div className="sticky top-0 z-40 hidden h-16 shrink-0 items-center justify-end px-4 pt-[env(safe-area-inset-top)] lg:flex lg:px-12">
             <PortalHeaderActions chatHref="/employee/chat" notificationsHref="/employee/notifications" />
           </div>

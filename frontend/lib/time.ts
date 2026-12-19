@@ -45,6 +45,14 @@ export function formatPktTime(value: string | Date | null | undefined): string {
   return `${item.hour}:${item.minute} ${item.period}`;
 }
 
+export function formatPktTimeOnShift(value: string | Date | null | undefined, workDate: string | null | undefined): string {
+  const label = formatPktTime(value);
+  const date = parseInstant(value);
+  if (!date || !workDate || label === "—") return label;
+  const pktDate = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+  return pktDate > workDate ? `${label} +1 day` : label;
+}
+
 export function formatPktDate(value: string | Date | null | undefined): string {
   const date = parseInstant(value);
   if (!date) return "—";

@@ -96,14 +96,17 @@ function qs(params: Record<string, string | undefined>) {
   return s ? `?${s}` : "";
 }
 
-type CacheEntry = { freshUntil: number; holdUntil: number; data: unknown };
+type CacheEntry = { freshUntil: number; holdUntil: number; data: unknown; etag?: string };
 const responseCache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<unknown>>();
 const listeners = new Set<(prefix: string) => void>();
-const HOLD_MS = 10 * 60 * 1000;
+const HOLD_MS = 30 * 60 * 1000;
+let prefetchGeneration = 0;
 
 function ownerKey(method: string, path: string) {
-  return cacheKey(getStoredAuth()?.email, method, path);
+  const auth = getStoredAuth();
+  const owner = auth ? `${auth.email}|${auth.employee_id ?? "admin"}|${auth.role}` : "anonymous";
+  return cacheKey(owner, method, path);
 }
 
 function notify(prefix: string) {
@@ -115,10 +118,10 @@ const DASHBOARD_PATHS = ["/api/admin/dashboard", "/api/employee/dashboard"];
 const LIVE_PATHS = ["/api/team"];
 
 function cacheTtl(path: string): number {
-  if (LIVE_PATHS.some((p) => path.startsWith(p))) return 5_000;
-  if (STATIC_PATHS.some((p) => path.startsWith(p))) return 120_000;
+  if (LIVE_PATHS.some((p) => path.startsWith(p)) || path.includes("/presence") || path.includes("/notifications") || path.includes("/chat")) return 8_000;
+  if (STATIC_PATHS.some((p) => path.startsWith(p)) || path.startsWith("/api/admin/employees") || path.startsWith("/api/admin/settings")) return 10 * 60_000;
   if (DASHBOARD_PATHS.some((p) => path.startsWith(p))) return 15_000;
-  return 30_000;
+  return 45_000;
 }
 
 type FetchOptions = {
@@ -249,11 +252,9 @@ async function fetchJson<T>(
 
   const start = () => {
     const request = (async () => {
-      if (path !== "/health") {
-        if (method === "GET") await wakeApi();
-        else void wakeApi();
-      }
+      if (path !== "/health") void wakeApi();
       const headers: Record<string, string> = { "Content-Type": "application/json", ...(options.headers as Record<string, string> | undefined) };
+      if (cacheable && cached?.etag && !fetchOptions.fresh) headers["If-None-Match"] = cached.etag;
       if (method !== "GET" && !headers["Idempotency-Key"]) headers["Idempotency-Key"] = newIdempotencyKey();
       const idempotent = fetchOptions.idempotent ?? (method === "GET" || Boolean(headers["Idempotency-Key"]));
       if (method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -267,6 +268,12 @@ async function fetchJson<T>(
       if (res.status === 401 && auth) {
         onUnauthorized?.();
         throw new Error("Session expired. Please sign in again.");
+      }
+      if (res.status === 304 && cached) {
+        markAwake();
+        const freshUntil = Date.now() + cacheTtl(path);
+        responseCache.set(key, { ...cached, freshUntil, holdUntil: freshUntil + HOLD_MS });
+        return cached.data as T;
       }
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
@@ -287,7 +294,7 @@ async function fetchJson<T>(
       const data = await res.json();
       if (cacheable) {
         const freshUntil = Date.now() + cacheTtl(path);
-        responseCache.set(key, { freshUntil, holdUntil: freshUntil + HOLD_MS, data });
+        responseCache.set(key, { freshUntil, holdUntil: freshUntil + HOLD_MS, data, etag: res.headers.get("ETag") || undefined });
       }
       return data;
     })();
@@ -387,8 +394,22 @@ export const api = {
     return () => listeners.delete(listener);
   },
   clearCache() {
+    prefetchGeneration += 1;
     responseCache.clear();
     inflight.clear();
+  },
+  warmPortal(role: "admin" | "employee", leadsTeam = false) {
+    const generation = prefetchGeneration;
+    const paths = role === "admin"
+      ? ["/api/admin/dashboard", "/api/hrm/tasks", "/api/hrm/attendance/summary", "/api/hrm/attendance", "/api/hrm/weekly-schedules?status=all&page=1&page_size=20", "/api/notifications?days=3", "/api/chat/conversations", "/api/admin/performance/scores", "/api/admin/evaluations/summary", "/api/hrm/reports", "/api/time/board"]
+      : ["/api/employee/dashboard", "/api/employee/tasks", "/api/employee/attendance", "/api/employee/weekly-schedule", "/api/notifications?days=3", "/api/chat/conversations", "/api/employee/performance", "/api/time/board"];
+    if (leadsTeam) paths.push("/api/time/board?team=true");
+    paths.forEach((path, index) => {
+      window.setTimeout(() => {
+        if (generation !== prefetchGeneration) return;
+        void fetchJson(path).catch(() => undefined);
+      }, 250 + index * 180);
+    });
   },
   paths,
   login: (email: string, password: string) =>
@@ -640,6 +661,8 @@ export const api = {
   startTimer: (taskId: number) => post<any>(`/api/employee/tasks/${taskId}/timer/start`),
   stopTimer: (logId: number) => post<any>(`/api/employee/tasks/timer/${logId}/stop`),
   employeeAttendance: () => fetchJson<any[]>("/api/employee/attendance"),
+  timeBoard: (path: string) => fetchJson<any>(path),
+  timeSummary: (employeeId: number, start: string, end: string) => fetchJson<any>(`/api/time/summary?employee_id=${employeeId}&start=${start}&end=${end}`),
   checkIn: () => post<any>("/api/employee/attendance/check-in"),
   checkOut: () => post<any>("/api/employee/attendance/check-out"),
   reviewLateCheckout: (id: number, data: { action: string; reason: string; minutes?: number }) =>
@@ -845,7 +868,8 @@ export const api = {
       "/admin/tasks": ["/api/hrm/tasks", "/api/admin/employees"],
       "/admin/exceptions": ["/api/hrm/exceptions"],
       "/admin/reports": ["/api/hrm/reports", "/api/admin/performance/scores"],
-      "/admin/evaluations": ["/api/admin/evaluations", "/api/admin/performance/scores"],
+      "/admin/evaluations": ["/api/admin/evaluations/summary", "/api/admin/employees"],
+      "/admin/time": ["/api/time/board"],
       "/admin/announcements": ["/api/admin/announcements"],
       "/admin/settings": ["/api/admin/settings"],
       "/admin/audit": ["/api/admin/audit-logs"],
@@ -853,6 +877,7 @@ export const api = {
       "/admin/chat": ["/api/chat/conversations", "/api/chat/users", "/api/chat/announcements"],
       "/employee/dashboard": ["/api/employee/dashboard"],
       "/employee/attendance": ["/api/employee/attendance"],
+      "/employee/time": ["/api/time/board"],
       "/employee/schedule": ["/api/employee/weekly-schedule"],
       "/employee/tasks": ["/api/employee/tasks"],
       "/employee/performance": ["/api/employee/performance"],

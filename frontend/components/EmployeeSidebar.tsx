@@ -35,6 +35,8 @@ const links = [
 
   { href: "/employee/attendance", label: "Attendance", index: "02" },
 
+  { href: "/employee/time", label: "Work time", index: "02b" },
+
   { href: "/employee/schedule", label: "Schedule", index: "03" },
 
   { href: "/employee/schedule-review", label: "Team schedules", index: "03b" },
@@ -164,6 +166,7 @@ export function EmployeeSidebar() {
                 prefetch={false}
                 onClick={closeMenu}
                 onMouseEnter={() => prefetch(link.href)}
+                onFocus={() => prefetch(link.href)}
 
                 className="flex min-h-11 items-center justify-between rounded-xl px-3 py-2.5 text-base font-display text-white/90 hover:bg-white/5"
 
@@ -226,6 +229,7 @@ export function EmployeeSidebar() {
                 href={link.href}
                 prefetch={false}
                 onMouseEnter={() => prefetch(link.href)}
+                onFocus={() => prefetch(link.href)}
 
                 className={cn(
 

@@ -40,6 +40,8 @@ const workforceLinks = [
 
   { href: "/admin/attendance", label: "Attendance", index: "03" },
 
+  { href: "/admin/time", label: "Work time", index: "03b" },
+
   { href: "/admin/schedules", label: "Schedules", index: "04" },
 
   { href: "/admin/schedule-review", label: "Schedule review", index: "04b" },

@@ -25,9 +25,12 @@ export function useApiQuery<T>(
   const hadInitial = useRef(initialData !== null);
   const [data, setState] = useState<T | null>(initialData);
   const [loading, setLoading] = useState(!hadInitial.current);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const [attempt, setAttempt] = useState(0);
+  const fetcherRef = useRef(fetcher);
+  fetcherRef.current = fetcher;
 
   function setData(value: T | null | ((current: T | null) => T | null)) {
     generation.current += 1;
@@ -46,8 +49,9 @@ export function useApiQuery<T>(
     let active = true;
     const mine = ++generation.current;
     if (!hadInitial.current) setLoading(true);
+    else setUpdating(true);
 
-    fetcher()
+    fetcherRef.current()
       .then((result) => {
         if (!active) return;
         if (mine !== generation.current) {
@@ -67,7 +71,9 @@ export function useApiQuery<T>(
         if (!hadInitial.current) setError(err.message || "Failed to load");
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (!active) return;
+        setLoading(false);
+        setUpdating(false);
       });
 
     return () => {
@@ -75,7 +81,39 @@ export function useApiQuery<T>(
     };
   }, [...deps, attempt]);
 
-  return { data, loading, error, setData, retry };
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState === "hidden") return;
+      setUpdating(true);
+      fetcherRef.current()
+        .then((result) => {
+          setState(result);
+          setError(null);
+          hadInitial.current = true;
+        })
+        .catch(() => undefined)
+        .finally(() => setUpdating(false));
+    };
+    let timerNotify = 0;
+    const unsubscribe = api.subscribe(() => {
+      window.clearTimeout(timerNotify);
+      timerNotify = window.setTimeout(refresh, 250);
+    });
+    window.addEventListener("focus", refresh);
+    window.addEventListener("online", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 45_000);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("online", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+      window.clearInterval(timer);
+      window.clearTimeout(timerNotify);
+    };
+  }, deps);
+
+  return { data, loading, updating, error, setData, retry };
 }
 
 /** Shorthand: hydrate from api.getCached(path) then revalidate in background. */

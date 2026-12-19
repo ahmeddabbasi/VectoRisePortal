@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { WorkTimeSummary } from "@/components/WorkTimeSummary";
+import { readView, writeView } from "@/lib/viewMemory.mjs";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSkeleton } from "@/components/PageSkeleton";
 import { api } from "@/lib/api";
@@ -19,15 +21,31 @@ function trendLabel(trend: string) {
 export default function AdminEvaluationsPage() {
   const { data, loading, error, retry, setData } = useApiQuery(
     () => Promise.all([api.evaluationSummary(), api.adminEmployees()]).then(([rows, employees]) => ({ rows, employees })),
-    () => null,
+    () => {
+      const rows = api.getCached<any[]>("/api/admin/evaluations/summary");
+      const employees = api.getCached<any[]>("/api/admin/employees");
+      return rows && employees ? { rows, employees } : null;
+    },
   );
-  const [search, setSearch] = useState("");
-  const [team, setTeam] = useState("all");
-  const [sort, setSort] = useState("name");
-  const [page, setPage] = useState(0);
+  const saved = readView("evaluations", { search: "", team: "all", sort: "name", page: 0 });
+  const [search, setSearch] = useState<string>(saved.search);
+  const [team, setTeam] = useState<string>(saved.team);
+  const [sort, setSort] = useState<string>(saved.sort);
+  const [page, setPage] = useState<number>(saved.page);
+  const [workTime, setWorkTime] = useState<any>(null);
   const [form, setForm] = useState({ employee_id: 0, period_start: "", period_end: "", score: 80, comments: "", strengths: "", improvements: "", goals: "", private_notes: "" });
   const [message, setMessage] = useState<string | null>(null);
 
+  useEffect(() => {
+    writeView("evaluations", { search, team, sort, page });
+  }, [search, team, sort, page]);
+  useEffect(() => {
+    if (!form.employee_id || !form.period_start || !form.period_end) {
+      setWorkTime(null);
+      return;
+    }
+    api.timeSummary(form.employee_id, form.period_start, form.period_end).then(setWorkTime).catch(() => setWorkTime(null));
+  }, [form.employee_id, form.period_start, form.period_end]);
   const teams = useMemo(() => Array.from(new Set((data?.rows || []).map((row: any) => row.team).filter(Boolean))), [data]);
   const filtered = useMemo(() => {
     const rows = [...(data?.rows || [])].filter((row: any) => {
@@ -85,6 +103,9 @@ export default function AdminEvaluationsPage() {
         <textarea className="input md:col-span-2 min-h-16" placeholder="Goals" value={form.goals} onChange={(e) => setForm({ ...form, goals: e.target.value })} />
         <textarea className="input md:col-span-2 min-h-16" placeholder="Comments shared with the employee" value={form.comments} onChange={(e) => setForm({ ...form, comments: e.target.value })} />
         <textarea className="input md:col-span-2 min-h-16" placeholder="Private notes, hidden from the employee" value={form.private_notes} onChange={(e) => setForm({ ...form, private_notes: e.target.value })} />
+        <div className="md:col-span-2 rounded-xl border border-ink/10 p-4">
+          <WorkTimeSummary summary={workTime} />
+        </div>
         <button type="submit" className="btn-primary md:col-span-2">Save evaluation</button>
       </form>
       <div className="card grid gap-3 p-4 md:grid-cols-3">
