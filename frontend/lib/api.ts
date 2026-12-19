@@ -2,6 +2,7 @@ import { cacheKey, canServe, isFresh } from "@/lib/cache.mjs";
 import { getStoredAuth, getToken, storeAuth } from "@/lib/auth";
 import { ApiError, type ViolationDetail } from "@/lib/violations";
 import { ATTEMPT_TIMEOUT_MS, createSharedWake, runWithRetry } from "@/lib/retry.mjs";
+import { enqueue, newIdempotencyKey, readQueue, writeQueue } from "@/lib/mutation.mjs";
 
 export { ApiError };
 export type { ViolationDetail };
@@ -64,7 +65,7 @@ export async function downloadCsv(path: string, filename: string) {
 }
 
 export async function downloadAuthedFile(path: string, filename: string) {
-  if (!path.startsWith("/api/media/tasks/")) return;
+  if (!path.startsWith("/api/media/tasks/") && !path.startsWith("/api/media/chat/")) return;
   const res = await fetch(`${API_URL}${path}`, { headers: authHeaders() });
   if (!res.ok) throw new Error("Could not open that file");
   const url = URL.createObjectURL(await res.blob());
@@ -176,7 +177,9 @@ const INVALIDATION_MAP: Record<string, string[]> = {
   "/api/admin/employees": ["/api/admin/employees", "/api/admin/dashboard", "/api/hrm"],
   "/api/admin/departments": ["/api/admin/departments", "/api/admin/employees"],
   "/api/admin/settings": ["/api/admin/settings"],
-  "/api/admin/evaluations": ["/api/admin/evaluations", "/api/admin/performance"],
+  "/api/admin/evaluations": ["/api/admin/evaluations", "/api/admin/performance", "/api/employee/dashboard", "/api/employee/performance"],
+  "/api/employee/evaluations": ["/api/employee/evaluations", "/api/employee/dashboard", "/api/employee/performance"],
+  "/api/team/reports": ["/api/admin/evaluations", "/api/employee/dashboard", "/api/employee/performance"],
   "/api/admin/announcements": ["/api/admin/announcements", "/api/chat/announcements", "/api/notifications"],
   "/api/hrm/attendance": ["/api/hrm/attendance", "/api/admin/dashboard", "/api/employee/dashboard", "/api/oversight", "/api/attendance"],
   "/api/projects": ["/api/projects"],
@@ -246,11 +249,20 @@ async function fetchJson<T>(
 
   const start = () => {
     const request = (async () => {
-      if (path !== "/health") await wakeApi();
-      const idempotent = fetchOptions.idempotent ?? method === "GET";
+      if (path !== "/health") {
+        if (method === "GET") await wakeApi();
+        else void wakeApi();
+      }
+      const headers: Record<string, string> = { "Content-Type": "application/json", ...(options.headers as Record<string, string> | undefined) };
+      if (method !== "GET" && !headers["Idempotency-Key"]) headers["Idempotency-Key"] = newIdempotencyKey();
+      const idempotent = fetchOptions.idempotent ?? (method === "GET" || Boolean(headers["Idempotency-Key"]));
+      if (method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) {
+        enqueue(window.localStorage, { path, method, body: options.body || null, key: headers["Idempotency-Key"] });
+        throw new Error("Saved on this device. It will send when you are back online.");
+      }
       const res = await resilientFetch(path, {
         ...options,
-        headers: { "Content-Type": "application/json", ...options.headers },
+        headers,
       }, auth, idempotent);
       if (res.status === 401 && auth) {
         onUnauthorized?.();
@@ -294,7 +306,37 @@ async function fetchJson<T>(
   }
   const pending = inflight.get(key);
   if (cacheable && pending && !fetchOptions.fresh) return pending as Promise<T>;
+  if (!cacheable) {
+    const flightKey = `${method}|${path}|${String(options.body || "")}`;
+    const flying = mutationFlight.get(flightKey);
+    if (flying) return flying as Promise<T>;
+    const request = start().finally(() => mutationFlight.delete(flightKey));
+    mutationFlight.set(flightKey, request);
+    return request as Promise<T>;
+  }
   return start();
+}
+
+const mutationFlight = new Map<string, Promise<unknown>>();
+
+async function replayQueuedMutations() {
+  if (typeof window === "undefined" || navigator.onLine === false) return;
+  const rows = readQueue(window.localStorage);
+  if (!rows.length) return;
+  writeQueue(window.localStorage, []);
+  for (const row of rows) {
+    try {
+      await fetchJson(row.path, { method: row.method, body: row.body || undefined, headers: { "Idempotency-Key": row.key } });
+    } catch {
+      enqueue(window.localStorage, row);
+    }
+  }
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    void replayQueuedMutations();
+  });
 }
 
 function post<T>(path: string, body?: unknown, timeoutMs?: number) {
@@ -729,8 +771,43 @@ export const api = {
   chatUsers: () => fetchJson<any[]>("/api/chat/users"),
   startDirectChat: (data: { employee_id?: number; user_id?: number }) => post<{ id: number }>("/api/chat/conversations/direct", data),
   chatMessages: (conversationId: number) => fetchJson<any[]>(`/api/chat/conversations/${conversationId}/messages`),
-  sendChatMessage: (conversationId: number, body: string) =>
-    post<{ id: number; created_at: string }>(`/api/chat/conversations/${conversationId}/messages`, { body }),
+  sendChatMessage: (conversationId: number, body: string, hasAttachment = false) =>
+    post<any>(`/api/chat/conversations/${conversationId}/messages`, { body, has_attachment: hasAttachment }),
+  editChatMessage: (messageId: number, body: string, version?: number) =>
+    put<any>(`/api/chat/messages/${messageId}`, { body, version }),
+  deleteChatMessage: (messageId: number) =>
+    fetchJson<any>(`/api/chat/messages/${messageId}`, { method: "DELETE" }),
+  uploadChatAttachment: (messageId: number, file: File, onProgress?: (percent: number) => void, signal?: AbortSignal) =>
+    new Promise<any>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const body = new FormData();
+      body.append("file", file);
+      xhr.open("POST", `${API_URL}/api/chat/messages/${messageId}/attachments`);
+      const token = getToken();
+      if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && onProgress) onProgress(Math.round((event.loaded / event.total) * 100));
+      };
+      xhr.onload = () => {
+        const parsed = JSON.parse(xhr.responseText || "{}");
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new Error(typeof parsed.detail === "string" ? parsed.detail : "That file could not be sent"));
+          return;
+        }
+        resolve(parsed);
+      };
+      xhr.onerror = () => reject(new Error("That file could not be sent"));
+      xhr.onabort = () => reject(new Error("Upload cancelled"));
+      if (signal) signal.addEventListener("abort", () => xhr.abort());
+      void wakeApi().finally(() => xhr.send(body));
+    }),
+  removeChatAttachment: (attachmentId: number) => fetchJson<{ status: string }>(`/api/chat/attachments/${attachmentId}`, { method: "DELETE" }),
+  viewEvaluation: (id: number) => post<any>(`/api/employee/evaluations/${id}/view`),
+  evaluationSummary: () => fetchJson<any[]>("/api/admin/evaluations/summary"),
+  employeeEvaluations: (employeeId: number) => fetchJson<any>(`/api/admin/evaluations/employee/${employeeId}`),
+  updateEvaluation: (id: number, data: Record<string, unknown>) => put<any>(`/api/admin/evaluations/${id}`, data),
+  updateOwnEvaluation: (id: number, data: Record<string, unknown>) => put<any>(`/api/team/evaluations/${id}`, data),
+  compareEvaluations: (left: number, right: number) => fetchJson<any>(`/api/admin/evaluations/compare?left=${left}&right=${right}`),
 
   overview: (filters: Filters) => fetchJson<any>(paths.overview(filters)),
   activity: (filters: Filters) => fetchJson<{ series: any[] }>(paths.activity(filters)),

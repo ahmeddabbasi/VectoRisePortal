@@ -26,6 +26,9 @@ export default function EmployeeTasksPage() {
 
   const [error, setError] = useState<string | null>(null);
   const [alert, setAlert] = useState<ViolationDetail | null>(null);
+  const [filter, setFilter] = useState("all");
+  const [latePrompt, setLatePrompt] = useState<number | null>(null);
+  const [delayReason, setDelayReason] = useState("");
 
 
 
@@ -33,12 +36,12 @@ export default function EmployeeTasksPage() {
     setTasks(await api.employeeTasks());
   }
 
-  async function runTaskAction(action: () => Promise<void>) {
+  async function runTaskAction(action: () => Promise<void>, rollback?: () => void) {
     setAlert(null);
     try {
       await action();
-      await reload();
     } catch (err) {
+      rollback?.();
       const { message, violation } = getApiError(err);
       if (violation) setAlert(violation);
       else setError(message);
@@ -46,11 +49,32 @@ export default function EmployeeTasksPage() {
   }
 
   async function toggleItem(taskId: number, itemId: number, completed: boolean) {
-    await runTaskAction(() => api.toggleChecklist(taskId, itemId, !completed));
+    const previous = tasks;
+    setTasks((rows: any) => (rows || []).map((task: any) => task.id !== taskId ? task : {
+      ...task,
+      checklist_items: task.checklist_items.map((item: any) => item.id === itemId ? { ...item, is_completed: !completed } : item),
+    }));
+    await runTaskAction(async () => {
+      const result = await api.toggleChecklist(taskId, itemId, !completed);
+      setTasks((rows: any) => (rows || []).map((task: any) => task.id !== taskId ? task : { ...task, progress: result.progress }));
+    }, () => setTasks(previous));
   }
 
-  async function updateStatus(taskId: number, status: string) {
-    await runTaskAction(() => api.updateEmployeeTask(taskId, { status }));
+  async function updateStatus(taskId: number, status: string, reason?: string) {
+    const previous = tasks;
+    const task = (tasks || []).find((row: any) => row.id === taskId);
+    const late = status === "completed" && (task?.overdue || task?.status === "overdue");
+    setTasks((rows: any) => (rows || []).map((row: any) => row.id !== taskId ? row : {
+      ...row,
+      status,
+      display_status: late ? "completed_late" : status,
+      completed_late: late,
+      progress: status === "completed" ? 100 : row.progress,
+    }));
+    await runTaskAction(async () => {
+      const saved = await api.updateEmployeeTask(taskId, { status, delay_reason: reason || undefined, version: task?.version });
+      setTasks((rows: any) => (rows || []).map((row: any) => row.id === taskId ? { ...row, ...saved } : row));
+    }, () => setTasks(previous));
   }
 
   async function startTimer(taskId: number) {
@@ -79,7 +103,11 @@ export default function EmployeeTasksPage() {
   const rows = tasks ?? [];
   const pending = rows.filter((t) => t.status === "pending_approval");
   const rejected = rows.filter((t) => t.status === "rejected");
-  const active = rows.filter((t) => t.status !== "pending_approval" && t.status !== "rejected");
+  const active = rows.filter((t) => t.status !== "pending_approval" && t.status !== "rejected").filter((task) => {
+    if (filter === "overdue") return task.overdue || task.status === "overdue";
+    if (filter === "late") return task.completed_late;
+    return true;
+  });
 
   return (
 
@@ -188,7 +216,16 @@ export default function EmployeeTasksPage() {
 
       <div className="space-y-4">
 
-        <h2 className="font-display text-lg">Assigned & approved tasks</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-lg">Assigned & approved tasks</h2>
+          <label className="text-sm">Show
+            <select className="input ml-2" value={filter} onChange={(event) => setFilter(event.target.value)}>
+              <option value="all">All</option>
+              <option value="overdue">Overdue</option>
+              <option value="late">Completed late</option>
+            </select>
+          </label>
+        </div>
 
         {active.length === 0 ? <p className="text-sm text-muted-foreground">No active tasks yet.</p> : null}
 
@@ -208,11 +245,13 @@ export default function EmployeeTasksPage() {
 
               </div>
 
-              <StatusBadge status={task.status} />
+              <StatusBadge status={task.display_status || task.status} />
 
             </div>
+            {task.late_label ? <p className="text-sm text-muted-foreground">{task.late_label}</p> : null}
+            {task.edited_at ? <p className="text-xs text-muted-foreground">Edited</p> : null}
 
-            {task.status === "overdue" ? (
+            {task.overdue || task.status === "overdue" ? (
               <RuleViolationAlert className="mt-4" violation={EXCEPTION_GUIDES.overdue_task} />
             ) : null}
 
@@ -230,22 +269,30 @@ export default function EmployeeTasksPage() {
 
             <div className="mt-4 flex flex-wrap gap-2">
 
-              {task.status === "not_started" ? (
-
+              {task.status === "not_started" || task.status === "overdue" || task.overdue ? (
                 <button type="button" className="btn-secondary text-xs" onClick={() => updateStatus(task.id, "in_progress")}>Start</button>
-
               ) : null}
 
-              {task.status === "in_progress" ? (
-
+              {task.status !== "completed" && task.status !== "cancelled" ? (
                 <>
-
-                  <button type="button" className="btn-secondary text-xs" onClick={() => startTimer(task.id)}>Start Timer</button>
-
-                  <button type="button" className="btn-primary text-xs" onClick={() => updateStatus(task.id, "completed")}>Complete</button>
-
+                  {task.status === "in_progress" ? <button type="button" className="btn-secondary text-xs" onClick={() => startTimer(task.id)}>Start Timer</button> : null}
+                  <button type="button" className="btn-primary text-xs" onClick={() => {
+                    if (task.overdue || task.status === "overdue") setLatePrompt(task.id);
+                    else updateStatus(task.id, "completed");
+                  }}>Complete</button>
                 </>
-
+              ) : null}
+              {latePrompt === task.id ? (
+                <div className="w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                  <p>This task is overdue. It will be recorded as completed late.</p>
+                  <label className="mt-2 block">Reason for delay (optional)
+                    <input className="input mt-1" value={delayReason} onChange={(event) => setDelayReason(event.target.value)} />
+                  </label>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" className="btn-primary text-xs" onClick={() => { updateStatus(task.id, "completed", delayReason); setLatePrompt(null); setDelayReason(""); }}>Complete late</button>
+                    <button type="button" className="btn-secondary text-xs" onClick={() => setLatePrompt(null)}>Cancel</button>
+                  </div>
+                </div>
               ) : null}
 
             </div>

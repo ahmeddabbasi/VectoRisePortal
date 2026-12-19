@@ -16,6 +16,7 @@ const STYLES: Record<string, string> = {
   in_progress: "bg-blue-100 text-blue-800",
   completed: "bg-emerald-100 text-emerald-800",
   overdue: "bg-red-100 text-red-800",
+  completed_late: "bg-amber-100 text-amber-900",
   blocked: "bg-orange-100 text-orange-800",
   active: "bg-emerald-100 text-emerald-800",
   inactive: "bg-slate-100 text-slate-600",
@@ -25,7 +26,7 @@ export function StatusBadge({ status, className }: { status: string; className?:
   const key = status.toLowerCase().replace(/\s+/g, "_");
   return (
     <span className={cn("inline-flex rounded-full px-2.5 py-1 text-xs font-medium capitalize", STYLES[key] || "bg-slate-100 text-slate-700", className)}>
-      {status.replace(/_/g, " ")}
+      {key === "overdue" ? "Overdue" : key === "completed_late" ? "Completed late" : status.replace(/_/g, " ")}
     </span>
   );
 }

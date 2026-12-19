@@ -8,6 +8,12 @@ type Options = {
   revalidate?: boolean;
 };
 
+/** A local update must not discard the first successful load when the page is still empty. */
+export function keepLoadedResult<T>(current: T | null, result: T, generationChanged: boolean): T | null {
+  if (!generationChanged) return result;
+  return current == null ? result : current;
+}
+
 export function useApiQuery<T>(
   fetcher: () => Promise<T>,
   initial: () => T | null = () => null,
@@ -21,10 +27,17 @@ export function useApiQuery<T>(
   const [loading, setLoading] = useState(!hadInitial.current);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
+  const [attempt, setAttempt] = useState(0);
 
   function setData(value: T | null | ((current: T | null) => T | null)) {
     generation.current += 1;
     setState(value);
+  }
+
+  function retry() {
+    hadInitial.current = false;
+    setError(null);
+    setAttempt((count) => count + 1);
   }
 
   useEffect(() => {
@@ -36,7 +49,15 @@ export function useApiQuery<T>(
 
     fetcher()
       .then((result) => {
-        if (!active || mine !== generation.current) return;
+        if (!active) return;
+        if (mine !== generation.current) {
+          setState((current) => keepLoadedResult(current, result, true));
+          if (!hadInitial.current) {
+            setError(null);
+            hadInitial.current = true;
+          }
+          return;
+        }
         setState(result);
         setError(null);
         hadInitial.current = true;
@@ -52,9 +73,9 @@ export function useApiQuery<T>(
     return () => {
       active = false;
     };
-  }, deps);
+  }, [...deps, attempt]);
 
-  return { data, loading, error, setData };
+  return { data, loading, error, setData, retry };
 }
 
 /** Shorthand: hydrate from api.getCached(path) then revalidate in background. */

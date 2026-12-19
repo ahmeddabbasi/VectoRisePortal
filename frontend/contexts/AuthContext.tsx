@@ -88,6 +88,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
     storeAuth(authUser);
     setUser(authUser);
+    if (authUser.role === "admin") void api.adminDashboard().catch(() => undefined);
+    else void api.employeeDashboard().catch(() => undefined);
     return getHomeRoute(authUser.role);
   }, []);
 

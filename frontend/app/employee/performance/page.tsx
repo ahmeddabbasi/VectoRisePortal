@@ -80,18 +80,49 @@ export default function EmployeePerformancePage() {
           </ul>
         </div>
       </div>
-      {data.evaluations?.length ? (
-        <div className="card p-6">
-          <h2 className="font-display text-lg">HR Evaluations</h2>
-          {data.evaluations.map((e: any, i: number) => (
-            <div key={i} className="mt-4 border-t border-ink/10 pt-4">
-              <p className="font-medium">Score: {e.score}%</p>
-              <p className="text-sm text-muted-foreground">{e.comments}</p>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <div className="card p-6">
+        <h2 className="font-display text-lg">HR Evaluations</h2>
+        {!data.evaluations?.length ? <p className="mt-4 text-sm text-muted-foreground">No evaluation has been added yet.</p> : null}
+        {(data.evaluations || []).map((e: any) => (
+          <EvaluationRow key={e.id} evaluation={e} />
+        ))}
+      </div>
       {latestScore?.breakdown ? <ScoreBreakdown raw={latestScore.breakdown} /> : null}
+    </div>
+  );
+}
+
+function EvaluationRow({ evaluation }: { evaluation: any }) {
+  const [open, setOpen] = useState(false);
+  const [row, setRow] = useState(evaluation);
+  async function view() {
+    setOpen(true);
+    if (!row.unread) return;
+    try {
+      const next = await api.viewEvaluation(row.id);
+      setRow(next);
+      window.dispatchEvent(new Event("evaluation-viewed"));
+    } catch {
+      setOpen(true);
+    }
+  }
+  return (
+    <div className="mt-4 border-t border-ink/10 pt-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-medium">Score: {row.score}%</p>
+        {row.updated ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-950">Updated</span> : row.unread ? <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">New</span> : <span className="text-xs text-muted-foreground">Seen</span>}
+      </div>
+      <p className="text-sm text-muted-foreground">{row.evaluator} · {row.period} · {row.created_label}</p>
+      {open ? (
+        <div className="mt-2 space-y-1 text-sm">
+          {row.strengths ? <p>Strengths: {row.strengths}</p> : null}
+          {row.improvements ? <p>Areas to improve: {row.improvements}</p> : null}
+          {row.goals ? <p>Goals: {row.goals}</p> : null}
+          {row.comments ? <p>{row.comments}</p> : null}
+        </div>
+      ) : (
+        <button type="button" className="btn-secondary mt-3" onClick={view}>View evaluation</button>
+      )}
     </div>
   );
 }

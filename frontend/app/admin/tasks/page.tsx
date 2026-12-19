@@ -39,14 +39,24 @@ export default function AdminTasksPage() {
   }, []);
 
   async function approveTask(id: number) {
-    await api.approveTask(id);
-    await load();
+    const previous = data;
+    if (data) setData({ ...data, tasks: data.tasks.map((task) => task.id === id ? { ...task, status: "not_started" } : task) });
+    try {
+      await api.approveTask(id);
+    } catch {
+      if (previous) setData(previous);
+    }
   }
 
   async function rejectTask(id: number) {
     const reason = window.prompt("Rejection reason (optional):") || undefined;
-    await api.rejectTask(id, reason);
-    await load();
+    const previous = data;
+    if (data) setData({ ...data, tasks: data.tasks.map((task) => task.id === id ? { ...task, status: "rejected" } : task) });
+    try {
+      await api.rejectTask(id, reason);
+    } catch {
+      if (previous) setData(previous);
+    }
   }
 
   const empMap = Object.fromEntries(employees.map((e) => [e.id, e.name]));

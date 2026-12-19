@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 import { useApiQuery } from "@/lib/useApiQuery";
 
 export default function AdminDashboardPage() {
-  const { data, error } = useApiQuery(
+  const { data, error, retry } = useApiQuery(
     () => api.adminDashboard(),
     () => api.getCached("/api/admin/dashboard"),
   );
@@ -22,7 +22,7 @@ export default function AdminDashboardPage() {
         title="Workforce overview"
         description="Who is in today, and how tasks are moving."
       />
-      {error ? <p className="text-red-600">{error}</p> : null}
+      {error ? <p className="text-red-600">{error} <button type="button" className="underline" onClick={retry}>Retry</button></p> : null}
       <section>
         <h2 className="mb-4 font-display text-xl text-ink">Workforce Today</h2>
         {!data ? (

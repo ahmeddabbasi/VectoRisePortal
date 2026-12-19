@@ -4,6 +4,7 @@ import { PortalBannerStack } from "@/components/PortalBannerStack";
 import { PortalHeaderActions } from "@/components/PortalHeaderActions";
 import { PushSurfaces } from "@/components/PushSurfaces";
 import { ADMIN_ROUTES, RouteWarmup } from "@/components/RouteWarmup";
+import { ActionToast } from "@/components/ActionToast";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard role="admin">
@@ -18,6 +19,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <PushSurfaces />
           <div className="pointer-events-none absolute inset-0 grid-lines opacity-30" />
           <main className="safe-bottom relative flex-1 overflow-x-hidden px-4 py-6 sm:px-5 sm:py-8 md:px-10 md:py-10 lg:px-12">{children}</main>
+          <ActionToast />
         </div>
       </div>
     </AuthGuard>

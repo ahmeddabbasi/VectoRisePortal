@@ -5,8 +5,10 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { usePortalStatus } from "@/contexts/PortalStatusContext";
-import { api } from "@/lib/api";
+import { api, downloadAuthedFile, fetchAuthedBlob } from "@/lib/api";
 import { formatPkt, formatPktTime } from "@/lib/time";
+import { CHAT_ACCEPT, CHAT_HINT, CHAT_PATTERN, chatFileError } from "@/lib/uploads";
+import { useAuth } from "@/contexts/AuthContext";
 
 type View = "announcements" | "chat";
 
@@ -20,6 +22,13 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
   const [messages, setMessages] = useState<any[]>([]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<{ file: File; error?: string; progress?: number }[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const sendingRef = useRef(false);
+  const composerRef = useRef<HTMLInputElement>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const { user } = useAuth();
   const bottomRef = useRef<HTMLDivElement>(null);
   const searchParams = useSearchParams();
   const { setChatUnread, refresh } = usePortalStatus();
@@ -75,7 +84,7 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
     const interval = setInterval(() => {
       if (document.hidden) return;
       refresh();
-    }, 10000);
+    }, 3000);
     return () => clearInterval(interval);
   }, [activeId, view]);
 
@@ -87,18 +96,71 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
     setMobileContent(true);
   }
 
-  async function send() {
-    if (!activeId || !draft.trim()) return;
-    setLoading(true);
-    try {
-      await api.sendChatMessage(activeId, draft.trim());
-      setDraft("");
-      setMessages(await api.chatMessages(activeId));
-      await loadConversations();
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
-    } finally {
-      setLoading(false);
+  function addFiles(list: FileList | File[]) {
+    const next = [...pending];
+    for (const file of Array.from(list)) {
+      if (!CHAT_PATTERN.test(file.name)) {
+        next.push({ file, error: chatFileError(file.name) });
+      } else if (file.size > 10 * 1024 * 1024) {
+        next.push({ file, error: `${file.name} is larger than 10 MB` });
+      } else {
+        next.push({ file });
+      }
     }
+    setPending(next.slice(0, 5));
+    setFileError(next.length > 5 ? "A message can have up to 5 files" : null);
+  }
+
+  async function send() {
+    const ready = pending.filter((item) => !item.error);
+    if (!activeId || sendingRef.current || (!draft.trim() && ready.length === 0)) return;
+    sendingRef.current = true;
+    const text = draft.trim();
+    const localId = `local-${Date.now()}`;
+    const optimistic = {
+      id: localId,
+      body: text || "Sent an attachment",
+      created_at: new Date().toISOString(),
+      is_mine: true,
+      send_state: "sending",
+      attachments: ready.map((item) => ({ id: item.file.name, name: item.file.name, size_bytes: item.file.size, image: item.file.type.startsWith("image/"), progress: 0 })),
+    };
+    setMessages((current) => [...current, optimistic]);
+    setDraft("");
+    setPending([]);
+    setFileError(null);
+    composerRef.current?.focus();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const created = await api.sendChatMessage(activeId, text, ready.length > 0);
+      setMessages((current) => current.map((row) => row.id === localId ? { ...created, is_mine: true, send_state: "sent", attachments: optimistic.attachments } : row));
+      for (const item of ready) {
+        await api.uploadChatAttachment(created.id, item.file, (percent) => {
+          setMessages((current) => current.map((row) => row.id === created.id ? {
+            ...row,
+            attachments: (row.attachments || []).map((file: any) => file.name === item.file.name ? { ...file, progress: percent } : file),
+          } : row));
+        }, controller.signal);
+      }
+      const saved = await api.chatMessages(activeId);
+      setMessages(saved.map((row: any) => row.id === created.id ? { ...row, send_state: "sent" } : row));
+      await loadConversations();
+    } catch (err: any) {
+      setMessages((current) => current.map((row) => row.id === localId ? { ...row, send_state: "failed", retry_text: text, retry_files: ready } : row));
+      setFileError(err?.message || "That message could not be sent");
+    } finally {
+      sendingRef.current = false;
+      setLoading(false);
+      abortRef.current = null;
+    }
+  }
+
+  async function retryFailed(message: any) {
+    setMessages((current) => current.filter((row) => row.id !== message.id));
+    setDraft(message.retry_text || "");
+    setPending(message.retry_files || []);
+    await send();
   }
 
   const active = conversations.find((c) => c.id === activeId);
@@ -222,7 +284,26 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
                   <div key={m.id} className={`flex ${m.is_mine ? "justify-end" : "justify-start"}`}>
                     <div className={`max-w-[85%] rounded-2xl px-4 py-2 text-sm sm:max-w-[80%] ${m.is_mine ? "bg-brand text-white" : "bg-ink/5"}`}>
                       {!m.is_mine ? <p className="mb-1 text-[10px] font-medium opacity-70">{m.sender_name}</p> : null}
-                      <p className="break-words">{m.body}</p>
+                      {m.body ? <p className="break-words">{m.body}</p> : null}
+                      {m.edited ? <p className="text-[10px] opacity-70">Edited</p> : null}
+                      {m.send_state === "sending" ? <p className="text-[10px] opacity-70">Sending</p> : null}
+                      {m.send_state === "sent" ? <p className="text-[10px] opacity-70">Sent</p> : null}
+                      {m.send_state === "failed" ? (
+                        <p className="text-[10px]">
+                          Failed, tap to retry
+                          <button type="button" className="ml-2 underline" onClick={() => retryFailed(m)}>Retry</button>
+                          <button type="button" className="ml-2 underline" onClick={() => setMessages((current) => current.filter((row) => row.id !== m.id))}>Delete</button>
+                        </p>
+                      ) : null}
+                      {m.is_mine && !m.deleted && !m.send_state ? (
+                        <p className="mt-1 flex gap-2 text-[10px]">
+                          <button type="button" className="underline" onClick={() => { setEditingId(m.id); setDraft(m.body); }}>Edit</button>
+                          <button type="button" className="underline" onClick={() => { void api.deleteChatMessage(m.id).then(() => activeId ? api.chatMessages(activeId).then(setMessages) : undefined).catch((err) => setFileError(err.message)); }}>Delete</button>
+                        </p>
+                      ) : null}
+                      {(m.attachments || []).map((file: any) => (
+                        <ChatAttachmentCard key={file.id} file={file} mine={m.is_mine} admin={user?.role === "admin"} onRemoved={() => activeId && api.chatMessages(activeId).then(setMessages)} />
+                      ))}
                       <p className={`mt-1 text-[10px] ${m.is_mine ? "text-white/70" : "text-muted-foreground"}`}>
                         {formatPktTime(m.created_at)}
                       </p>
@@ -231,15 +312,65 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
                 ))}
                 <div ref={bottomRef} />
               </div>
-              <div className="flex flex-col gap-2 border-t border-ink/10 p-3 sm:flex-row sm:p-4">
-                <input
-                  className="input min-w-0 flex-1"
-                  placeholder="Type a message..."
-                  value={draft}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && (e.preventDefault(), send())}
-                />
-                <button type="button" className="btn-primary w-full sm:w-auto" onClick={send} disabled={loading || !draft.trim()}>Send</button>
+              <div
+                className="border-t border-ink/10 p-3 sm:p-4"
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  if (event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
+                }}
+              >
+                {pending.length ? (
+                  <ul className="mb-2 space-y-1">
+                    {pending.map((item) => (
+                      <li key={item.file.name + item.file.size} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="truncate">{item.file.name} · {Math.max(1, Math.round(item.file.size / 1024))} KB{item.progress != null ? ` · ${item.progress}%` : ""}</span>
+                        {item.error ? <span className="text-red-700">{item.error}</span> : null}
+                        <button type="button" className="underline" onClick={() => setPending((current) => current.filter((row) => row.file !== item.file))}>Remove</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {fileError ? <p className="mb-2 text-xs text-red-700" role="alert">{fileError}</p> : null}
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <label className="btn-secondary cursor-pointer text-center">
+                    Attach
+                    <input className="hidden" type="file" accept={`${CHAT_ACCEPT},image/jpeg,image/png`} multiple onChange={(event) => { if (event.target.files) addFiles(event.target.files); event.target.value = ""; }} />
+                  </label>
+                  <input
+                    ref={composerRef}
+                    className="input min-w-0 flex-1"
+                    placeholder="Type a message..."
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter" || e.shiftKey) return;
+                      e.preventDefault();
+                      if (editingId) {
+                        api.editChatMessage(editingId, draft.trim()).then(() => {
+                          setEditingId(null);
+                          setDraft("");
+                          if (activeId) api.chatMessages(activeId).then(setMessages);
+                        }).catch((err) => setFileError(err.message));
+                        return;
+                      }
+                      send();
+                    }}
+                  />
+                  <button type="button" className="btn-primary w-full sm:w-auto" onClick={() => {
+                    if (editingId) {
+                      api.editChatMessage(editingId, draft.trim()).then(() => {
+                        setEditingId(null);
+                        setDraft("");
+                        if (activeId) api.chatMessages(activeId).then(setMessages);
+                      }).catch((err) => setFileError(err.message));
+                      return;
+                    }
+                    send();
+                  }} disabled={!draft.trim() && pending.every((item) => item.error)}>{editingId ? "Save" : "Send"}</button>
+                  {loading ? <button type="button" className="btn-secondary" onClick={() => abortRef.current?.abort()}>Cancel</button> : null}
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">{CHAT_HINT}. Up to 5 files, 10 MB each.</p>
               </div>
             </>
           ) : (
@@ -249,6 +380,46 @@ export function ChatPanel({ eyebrow }: { eyebrow: string }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function ChatAttachmentCard({ file, mine, admin, onRemoved }: { file: any; mine: boolean; admin: boolean; onRemoved: () => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!file.image) return;
+    let url = "";
+    let active = true;
+    fetchAuthedBlob(file.download_path).then((blob) => {
+      url = URL.createObjectURL(blob);
+      if (active) setSrc(url);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [file.download_path, file.image]);
+  return (
+    <div className={`mt-2 rounded-xl px-2 py-2 text-xs ${mine ? "bg-white/15" : "bg-white"}`}>
+      {file.image && src ? (
+        <button type="button" onClick={() => setOpen(true)} aria-label={`Preview ${file.name}`}>
+          <img src={src} alt="" className="mb-1 h-16 w-16 rounded object-cover" />
+        </button>
+      ) : (
+        <p className="font-medium">{file.image ? "Image" : "File"}</p>
+      )}
+      <p className="truncate">{file.name}</p>
+      <p>{Math.max(1, Math.round((file.size_bytes || 0) / 1024))} KB · {formatPkt(file.uploaded_at)}</p>
+      <div className="mt-1 flex gap-2">
+        <button type="button" className="underline" onClick={() => downloadAuthedFile(file.download_path, file.name)}>Download</button>
+        {admin ? <button type="button" className="underline" onClick={() => api.removeChatAttachment(file.id).then(onRemoved)}>Remove</button> : null}
+      </div>
+      {open && src ? (
+        <button type="button" className="fixed inset-0 z-50 flex items-center justify-center bg-[#0f1c2e]/70 p-6" onClick={() => setOpen(false)}>
+          <img src={src} alt={file.name} className="max-h-full max-w-full rounded" />
+        </button>
+      ) : null}
     </div>
   );
 }
