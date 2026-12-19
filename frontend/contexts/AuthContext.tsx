@@ -67,6 +67,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
         storeAuth(authUser);
         setUser(authUser);
+        api.warmPortal(authUser.role, authUser.leads_team);
       })
       .catch((err: Error) => {
         if (err?.message === "Session expired. Please sign in again.") {

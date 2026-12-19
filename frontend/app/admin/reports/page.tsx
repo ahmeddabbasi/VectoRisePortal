@@ -1,6 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
-import { AttendanceCharts } from "@/components/AttendanceCharts";
+import { AttendanceCharts } from "@/components/AttendanceChartsLazy";
 import { PerformanceBoard } from "@/components/PerformanceBoard";
 import { pktDateISO } from "@/lib/time";
 import { KpiGrid } from "@/components/KpiGrid";
@@ -11,10 +10,20 @@ import { useApiQuery } from "@/lib/useApiQuery";
 
 export default function AdminReportsPage() {
   const { data } = useApiQuery(
-    () => api.hrmReports(),
-    () => api.getCached<any>("/api/hrm/reports"),
+    () => {
+      const end = pktDateISO();
+      const start = end.slice(0, 8) + "01";
+      return Promise.all([api.hrmReports(), api.attendanceCharts({ start, end })]).then(([reports, charts]) => ({
+        reports,
+        days: charts.days || [],
+      }));
+    },
+    () => {
+      const reports = api.getCached<any>("/api/hrm/reports");
+      return reports ? { reports, days: null } : null;
+    },
   );
-  const reports = data;
+  const reports = data?.reports;
 
   return (
     <div className="space-y-8">
@@ -29,21 +38,10 @@ export default function AdminReportsPage() {
             { label: "Completed", value: reports.task_stats?.completed ?? 0 },
             { label: "Overdue", value: reports.task_stats?.overdue ?? 0 },
           ]} />
-          <ReportCharts />
+          {data?.days ? <AttendanceCharts days={data.days} /> : <div className="card h-64 animate-pulse" />}
         </>
       )}
       <PerformanceBoard />
     </div>
   );
-}
-
-function ReportCharts() {
-  const [days, setDays] = useState<any[] | null>(null);
-  useEffect(() => {
-    const end = pktDateISO();
-    const start = end.slice(0, 8) + "01";
-    api.attendanceCharts({ start, end }).then((result) => setDays(result.days || [])).catch(() => setDays([]));
-  }, []);
-  if (!days) return <div className="card h-64 animate-pulse" />;
-  return <AttendanceCharts days={days} />;
 }

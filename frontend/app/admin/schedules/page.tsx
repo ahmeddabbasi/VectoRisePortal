@@ -48,8 +48,12 @@ export default function AdminSchedulesPage() {
   }, [path, query.data]);
 
   useEffect(() => {
-    api.missingSchedules().then(setMissing).catch(() => undefined);
-    api.holidays().then(setHolidays).catch(() => undefined);
+    Promise.all([api.missingSchedules(), api.holidays()])
+      .then(([missingRows, holidayRows]) => {
+        setMissing(missingRows);
+        setHolidays(holidayRows);
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {

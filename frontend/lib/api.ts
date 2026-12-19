@@ -407,8 +407,9 @@ export const api = {
     paths.forEach((path, index) => {
       window.setTimeout(() => {
         if (generation !== prefetchGeneration) return;
+        if (!getToken()) return;
         void fetchJson(path).catch(() => undefined);
-      }, 250 + index * 180);
+      }, 400 + index * 220);
     });
   },
   paths,
